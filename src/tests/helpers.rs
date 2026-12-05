@@ -13,6 +13,7 @@ pub(super) fn install_and_activate() -> (MockHost, RainbowThings) {
     // Most tests were written for one shared depth across bracket kinds.
     mock.set_setting("bracketDepthPerKind", "false");
     mock.set_setting("indentsReach", "\"all\"");
+    mock.set_setting("indentBaseTint", "false");
     let mut plugin = RainbowThings::default();
     plugin.activate(&mock.context("hwajin.rainbow-things")).unwrap();
     (mock, plugin)

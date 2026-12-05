@@ -271,9 +271,9 @@ impl RainbowThings {
             if window.is_some_and(|(_, hi)| b.range.start.line > hi) {
                 break;
             }
-            // Selected-only indents come with the caret items; mixed
+            // With no base tint, selected indents come only with the caret items; mixed
             // indentation errors stay visible everywhere.
-            if settings.indent_selected && !b.partial {
+            if settings.indent_selected && !settings.indent_base && !b.partial {
                 continue;
             }
             let (color, opacity) = match (&settings.indent_error, b.partial) {

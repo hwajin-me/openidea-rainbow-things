@@ -616,6 +616,13 @@
       "enum": ["bracket", "indent"],
       "group": "4. Indents"
     },
+    "indentBaseTint": {
+      "type": "boolean",
+      "title": "Rainbow everywhere",
+      "description": "With 'selected'/'related': keep the faint rainbow tint ('Indent opacity') on every indentation; the caret's blocks are drawn stronger on top. Off: only the caret's blocks are colored.",
+      "default": true,
+      "group": "4. Indents"
+    },
     "indentGuideFade": {
       "type": "boolean",
       "title": "Fade outer blocks",

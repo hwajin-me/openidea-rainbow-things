@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.12.32
+
+- The rainbow no longer appears only around the caret: with `selected`/`related`, every indentation keeps its faint rainbow tint and the caret's blocks are drawn stronger on top. New `indentBaseTint` (on); turn it off for caret-only color.
+
 ## 0.12.31
 
 - `indentGuideFade` is off by default: in `related` mode every enclosing block shows at the same strength.

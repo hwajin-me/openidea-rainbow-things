@@ -197,6 +197,9 @@ pub(crate) struct Settings {
     pub(crate) indent_guide_level_color: bool,
     /// In `related` mode, outer blocks fade (the caret's block is strongest).
     pub(crate) indent_guide_fade: bool,
+    /// With `selected`/`related`, every indent keeps its faint rainbow
+    /// tint; the caret's blocks are drawn stronger on top.
+    pub(crate) indent_base: bool,
 }
 
 thread_local! {
@@ -326,6 +329,7 @@ impl Settings {
             indent_related: s_str("indentsReach", "selected") == "related",
             indent_guide_level_color: s_str("indentGuideColor", "bracket") == "indent",
             indent_guide_fade: s_bool("indentGuideFade", false),
+            indent_base: s_bool("indentBaseTint", true),
             indent_guide_opacity: s_num("indentGuideOpacity", 20.0, 1.0, 100.0) as u32,
             indent_palette: pick("indentsPalette"),
             indent_width: s_num("indentWidth", 4.0, 1.0, 16.0) as u32,
