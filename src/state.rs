@@ -417,15 +417,15 @@ impl RainbowThings {
         // Sorted by line too, so a render window binary-searches its start.
         state.backgrounds.sort_by_key(|d| (d.range.start.line, d.range.start.character));
         let end = state.line_end(state.line_count().saturating_sub(1));
-        Self::build_blocks(&settings, state, Position::new(0, 0), end);
+        Self::build_blocks(&settings, state, &[], Position::new(0, 0), end);
         true
     }
 
     /// `{}` block regions of the brackets scanned from `start` to `end`,
     /// once per scan, only when a block feature is on.
-    fn build_blocks(settings: &Settings, state: &mut FileState, start: Position, end: Position) {
+    fn build_blocks(settings: &Settings, state: &mut FileState, seed: &[scanner::Open], start: Position, end: Position) {
         state.blocks = if settings.blocks() {
-            Blocks::build(&state.brackets, start, end, settings.block_fill == Reach::All)
+            Blocks::build(&state.brackets, seed, start, end, settings.block_fill == Reach::All)
         } else {
             Blocks::default()
         };
@@ -486,8 +486,10 @@ impl RainbowThings {
             return;
         }
         let mut arrows = Vec::new();
+        let mut window_seed = Vec::new();
         if settings.brackets {
             let open = h.checkpoints.get(first as usize);
+            window_seed.clone_from(&open);
             let mut run = scanner::scan_brackets_range(&scanned, settings.kinds_for(path), from, to, a, &open, true);
             for br in &mut run.brackets {
                 // Still open at the window's end, but closed further down.
@@ -510,7 +512,7 @@ impl RainbowThings {
         state.arrows = arrows;
         h.code = scanned.code;
         let end = state.line_end(b.saturating_sub(1));
-        Self::build_blocks(settings, state, Position::new(a, 0), end);
+        Self::build_blocks(settings, state, &window_seed, Position::new(a, 0), end);
         Self::caret_from_brackets(state);
     }
 
@@ -557,7 +559,9 @@ impl RainbowThings {
         } else {
             (walk(bytes, anchor, s, anchor_pos), open)
         };
+        let mut span_seed = Vec::new();
         if settings.brackets {
+            span_seed.clone_from(&open);
             let mut run = scanner::scan_brackets_from(&scanned, kinds, s..e, pos_s, &open, true);
             for br in &mut run.brackets {
                 if br.partner.is_none() && !br.outside && matches!(br.ch, '(' | '[' | '{' | '<') {
@@ -601,7 +605,7 @@ impl RainbowThings {
         h.code = scanned.code;
         h.built = (pos_s.line, pos_e.line + 1);
         h.span = Some((keep_s, keep_e));
-        Self::build_blocks(settings, state, pos_s, pos_e);
+        Self::build_blocks(settings, state, &span_seed, pos_s, pos_e);
         Self::caret_from_brackets(state);
     }
 }

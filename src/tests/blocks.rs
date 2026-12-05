@@ -202,7 +202,10 @@ fn huge_file_blocks_stay_in_the_window() {
     assert!(st.huge.is_some());
     let (a, b) = st.huge.as_ref().unwrap().built;
     assert!(a <= line && line < b);
-    assert!(st.blocks.list.iter().all(|k| k.open.start.line >= a && k.close.end.line <= b));
+    // Blocks opened above the window keep their real `{` (the outer function).
+    assert!(st.blocks.list.iter().all(|k| k.close.end.line <= b));
+    assert!(st.blocks.list.iter().any(|k| k.open.start.line == 1), "enclosing fn block kept");
+    assert!(st.blocks.list.iter().filter(|k| k.open.start.line < a).count() <= 1);
     let s = static_set(&mock, &path);
     assert!(!s.is_empty() && s.len() <= MAX_ITEMS - 16);
     assert!(s.iter().all(|i| i.range.start.line + WINDOW_LINES + CHECKPOINT_LINES >= line && i.range.end.line <= line + WINDOW_LINES + 1), "window only");
@@ -210,4 +213,29 @@ fn huge_file_blocks_stay_in_the_window() {
     let c = caret_set(&mock, &path);
     assert_eq!(c.len(), 3, "current block border: {c:?}");
     assert_eq!(span(&c[2]), (line, 4, line, 5));
+}
+
+#[test]
+fn window_inside_a_block_keeps_the_enclosing_block() {
+    use crate::blocks::Blocks;
+    use crate::scanner::{Lang, Open, Skip};
+    let text = "fn f() {\n  if a {\n    x\n  }\n  y\n  if b {\n   z\n  }\n  w\n}\n";
+    let from = text.match_indices('\n').nth(2).unwrap().0 + 1; // line 3
+    let to = text.match_indices('\n').nth(8).unwrap().0 + 1; // through line 8
+    let scanned = crate::scanner::scan(text, &Lang::for_path("a.rs"), Skip::default());
+    let seed = vec![Open { ch: '{', line: 0, col: 7 }, Open { ch: '{', line: 1, col: 7 }];
+    let kinds = crate::scanner::Kinds::default();
+    let run = crate::scanner::scan_brackets_range(&scanned, kinds, from, to, 3, &seed, true);
+    let mut brackets = run.brackets;
+    for b in &mut brackets {
+        if b.partner.is_none() {
+            b.outside = true;
+        }
+    }
+    let blocks = Blocks::build(&brackets, &seed, Position::new(3, 0), Position::new(9, 0), true);
+    let outer = blocks.at(Position::new(4, 2)).expect("enclosing block found inside the window");
+    assert_eq!(blocks.list[outer].open.start, Position::new(0, 7), "real `{{` position kept");
+    assert!(blocks.fill.iter().any(|(r, k)| *k as usize == outer && r.start <= Position::new(4, 2) && Position::new(4, 2) < r.end), "y is filled");
+    let inner = blocks.at(Position::new(3, 2)).unwrap();
+    assert_eq!(blocks.list[inner].open.start, Position::new(1, 7), "closer of a block opened above keeps its `{{`");
 }

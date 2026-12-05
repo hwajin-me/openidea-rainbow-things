@@ -8,7 +8,7 @@
 
 use openidea_plugin::{Position, Range};
 
-use crate::scanner::Bracket;
+use crate::scanner::{Bracket, Open};
 
 /// No enclosing block.
 pub(crate) const NO_BLOCK: u32 = u32::MAX;
@@ -21,8 +21,11 @@ pub(crate) struct Block {
     pub(crate) open: Range,
     /// The `}`; empty at the scan end for a block closed after them.
     pub(crate) close: Range,
-    /// Index of the bracket whose depth color the block takes.
+    /// Index of the bracket whose depth color the block takes, or
+    /// `NO_BLOCK` for a block with neither brace scanned (then `depth`).
     pub(crate) color: u32,
+    /// Nesting depth of the `{` (its color when `color` is `NO_BLOCK`).
+    pub(crate) depth: u32,
     /// Index of the enclosing block, or `NO_BLOCK`.
     pub(crate) parent: u32,
 }
@@ -45,16 +48,39 @@ impl Blocks {
     /// pairs are blocks; in a huge-file window, a `}` closing a block opened
     /// above the window and a `{` closed below it are blocks clipped at the
     /// window's scanned edges. Segments are only built when `fill` is set.
-    pub(crate) fn build(brackets: &[Bracket], start: Position, end: Position, fill: bool) -> Self {
+    /// `seed` is the open stack at `start` (outermost first): blocks
+    /// opened above the scan keep their real `{` position, so borders sit at
+    /// their column, and blocks spanning the whole scan are blocks too.
+    pub(crate) fn build(brackets: &[Bracket], seed: &[Open], start: Position, end: Position, fill: bool) -> Self {
         let mut list = Vec::new();
         // Blocks still open: index and where their own region resumes.
         let mut stack: Vec<(u32, Position)> = Vec::new();
         // Closers of blocks opened before the scan: nested, the innermost
         // first; pushed outermost first so they close in order.
         let at_start = Range { start, end: start };
-        for (i, b) in brackets.iter().enumerate().rev().filter(|(_, b)| b.ch == '}' && b.partner.is_none() && b.outside) {
+        let real = |o: &Open| {
+            let p = Position::new(o.line, o.col);
+            Range { start: p, end: Position::new(o.line, o.col + 1) }
+        };
+        // Closers in the scan of brackets opened above it pop the seed
+        // stack from the top; the seeds below them span the whole scan.
+        let outside: Vec<usize> = brackets.iter().enumerate().filter(|(_, b)| b.partner.is_none() && b.outside && matches!(b.ch, ')' | ']' | '}' | '>')).map(|(i, _)| i).collect();
+        let spanning = seed.len().saturating_sub(outside.len());
+        let at_end = Range { start: end, end };
+        for (d, o) in seed[..spanning].iter().enumerate().filter(|(_, o)| o.ch == '{') {
             let parent = stack.last().map_or(NO_BLOCK, |t| t.0);
-            list.push(Block { open: at_start, close: b.range, color: i as u32, parent });
+            list.push(Block { open: real(o), close: at_end, color: NO_BLOCK, depth: d as u32, parent });
+            stack.push((list.len() as u32 - 1, start));
+        }
+        for (j, &i) in outside.iter().enumerate().rev() {
+            let b = &brackets[i];
+            if b.ch != '}' {
+                continue;
+            }
+            let d = seed.len().checked_sub(1 + j);
+            let open = d.and_then(|d| seed.get(d)).map_or(at_start, real);
+            let parent = stack.last().map_or(NO_BLOCK, |t| t.0);
+            list.push(Block { open, close: b.range, color: i as u32, depth: d.unwrap_or(0) as u32, parent });
             stack.push((list.len() as u32 - 1, start));
         }
         let mut segments = Vec::new();
@@ -71,7 +97,7 @@ impl Blocks {
                     if let Some(&(top, from)) = stack.last() {
                         emit(from, b.range.end, top);
                     }
-                    list.push(Block { open: b.range, close, color: i as u32, parent });
+                    list.push(Block { open: b.range, close, color: i as u32, depth: b.depth as u32, parent });
                     stack.push((list.len() as u32 - 1, b.range.end));
                 }
                 '}' if stack.last().is_some_and(|t| list[t.0 as usize].close == b.range) => {

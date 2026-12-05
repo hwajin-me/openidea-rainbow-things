@@ -23,6 +23,16 @@ pub(crate) fn deco(range: Range, fg: Option<String>, bg: Option<String>) -> Styl
     }
 }
 
+/// A block's depth color: its bracket's, or by depth when neither brace
+/// was scanned (a huge-file window inside the block).
+fn block_color<'a>(settings: &'a Settings, state: &FileState, b: &crate::blocks::Block) -> Option<&'a str> {
+    if b.color == crate::blocks::NO_BLOCK {
+        let pal = settings.kind_palettes[2].as_ref().unwrap_or(&settings.bracket_palette);
+        return Some(crate::palette::color_for_depth(pal, settings.colors, b.depth as usize));
+    }
+    state.brackets.get(b.color as usize).filter(|br| settings.colored(br)).map(|br| settings.bracket_color_ref(br))
+}
+
 /// Resolve each color/opacity once; decoration strings are owned by the host API.
 fn cached_tint<'a>(cache: &mut std::collections::HashMap<(&'a str, u32), (String, String)>, range: Range, color: &'a str, opacity: u32, foreground: bool) -> StyledDecoration {
     let pair = cache.entry((color, opacity)).or_insert_with(|| (color.to_owned(), with_alpha(color, opacity)));
@@ -209,10 +219,10 @@ impl RainbowThings {
         items: &mut Vec<StyledDecoration>,
     ) {
         let blocks = &state.blocks;
-        let color = |i: u32| state.brackets.get(i as usize).filter(|b| settings.colored(b)).map(|b| settings.bracket_color_ref(b));
+        let color = |b: &crate::blocks::Block| block_color(settings, state, b);
         if settings.block_fill == Reach::All {
             for (r, k) in &blocks.fill[blocks.fill_in(lo, hi)] {
-                let Some(c) = color(blocks.list[*k as usize].color) else { continue };
+                let Some(c) = color(&blocks.list[*k as usize]) else { continue };
                 let mut r = *r;
                 if clip {
                     // A segment can span far beyond the window.
@@ -226,7 +236,7 @@ impl RainbowThings {
         if settings.block_border == Reach::All {
             for k in blocks.overlapping(lo, hi) {
                 let b = &blocks.list[k];
-                let Some(c) = color(b.color) else { continue };
+                let Some(c) = color(b) else { continue };
                 if items.len() >= MAX_ITEMS - 16 { return; }
                 Self::border_items(state, b.open, b.close, c, settings.block_border_opacity, false, (lo, hi), items);
             }
@@ -273,7 +283,9 @@ impl RainbowThings {
             return;
         }
         let close_lead = state.line_info(bottom).map_or(0, |l| l.0);
-        let col = close_lead.min(open.start.character);
+        // A block closed below a huge-file window has an empty close at the
+        // window's end: only its `{` gives the column.
+        let col = if close.start == close.end { open.start.character } else { close_lead.min(open.start.character) };
         for line in (top + 1).max(lo)..bottom.min(hi.saturating_add(1)) {
             let Some((lead, blank, _)) = state.line_info(line) else { break };
             if blank || lead <= col {
@@ -302,7 +314,7 @@ impl RainbowThings {
         }
         let Some((line, col)) = state.caret_pos else { return };
         let Some(b) = state.blocks.at(Position::new(line, col)).map(|k| &state.blocks.list[k]) else { return };
-        let Some(color) = state.brackets.get(b.color as usize).map(|br| settings.bracket_color_ref(br)) else { return };
+        let Some(color) = block_color(settings, state, b) else { return };
         if settings.block_fill == Reach::Caret {
             Self::fill_item(b.open, b.close, color, settings.block_fill_opacity, items);
         }

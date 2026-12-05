@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.12.24
+
+- New settings:
+  - `variablesBackgroundMode`: `none` / `selected` (all occurrences of the variable under the caret) / `all`. The old `variablesBackground: true` still means `all`.
+  - `blockFill` (`none` / `current` / `all`, opacity `blockFillOpacity`): tint the inside of `{}` blocks in their depth color; nested blocks never stack (each owns its interior minus its children).
+  - `blockBorder` (`none` / `current` / `all`, opacity `blockBorderOpacity`): border bars on `{}` blocks; `current` also underlines the braces.
+  - Huge-file windows keep blocks that enclose the whole window, with their real `{` column.
+- Variable coloring ~2x faster (one-pass word + doc-parameter scan over 64-byte blocks, name table instead of hashing, fewer neighbor checks); output unchanged (golden test).
+
 ## 0.12.23
 
 - With every feature on (backgrounds, all angle brackets, indent tints, tags), a 3 MB TSX rescan uses ~29% less CPU:

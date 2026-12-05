@@ -11,6 +11,7 @@ Rust WASM plugin (`wasm32-wasip2`) for OpenIDEA: rainbow brackets, indents, vari
 - `src/settings.rs`: `Settings::load`, per-language `kinds_for`; `settings/read.rs` holds the setting helpers (`s_bool`/`s_num`/`s_str`), `settings/languages.rs` the extensions.
 - `src/scanner/`: `mod.rs` holds language rules, bitsets, cursor and lexer; `brackets.rs` scans brackets/arrows/lambdas; `brackets/context.rs` (arrow/anon-function byte checks) and `brackets/lookup.rs` (scope/bracket at caret); `lexer.rs` with `lexer/rules.rs` and `lexer/tests.rs`; `indents.rs`, `words.rs` (including doc parameters) and `tags.rs` scan their respective features. Public crate paths are re-exported by `mod.rs`.
 - `src/render.rs`: styled decorations (static items, caret/scope/indent items).
+- `src/blocks.rs`: `{}` block regions (disjoint fill segments, borders) for `blockFill`/`blockBorder`.
 - `src/words.rs`: variable coloring (neighbor graph coloring), arrow colors.
 - `src/huge/`: windowed index for files over 4 MB (`mod.rs`), delta-encoded checkpoints (`checkpoints.rs`), intra-line marks and caret byte spans for very long lines (`span.rs`), tests (`tests.rs`); per-call budget.
 - `src/palette.rs`, `src/presets.rs`, `src/preview.rs`: palettes, presets, preview samples.
