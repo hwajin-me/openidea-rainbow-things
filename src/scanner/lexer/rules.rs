@@ -28,7 +28,7 @@ pub(super) fn starter_bytes(lang: &Lang) -> [bool; 256] {
     if lang.has(RUBY_LITERALS) {
         starters[b'%' as usize] = true;
     }
-    if lang.has(HEREDOCS) {
+    if lang.has(HEREDOCS) || lang.has(JSX) {
         starters[b'<' as usize] = true;
     }
     for token in lang.line_comments.iter().chain(lang.block_comment.iter().map(|(open, _)| open)) {
@@ -129,11 +129,13 @@ impl SlashScan {
 /// A `/` that starts a regular expression rather than dividing: at the start
 /// of an expression (after an operator or opening bracket, or `return`).
 /// `ruby`: also a regex argument `f /re/` (space before, none after).
-pub(super) fn regex_can_start(bytes: &[u8], i: usize, ruby: bool, scan: &mut SlashScan) -> bool {
+/// `Some(true)` for a Ruby regex that opens at the end of its line and
+/// spans lines (`X = /` with `/x` patterns below).
+pub(super) fn regex_can_start(bytes: &[u8], i: usize, ruby: bool, scan: &mut SlashScan) -> Option<bool> {
     // `//`, `/*`; JSX `</tag>`. (JSX `/>` follows a name, a quote or `}`,
     // none of which start an expression.)
     if matches!(bytes.get(i + 1), Some(b'/' | b'*')) || (i > 0 && bytes[i - 1] == b'<') {
-        return false;
+        return None;
     }
     let mut k = i;
     while k > 0 && matches!(bytes[k - 1], b' ' | b'\t') {
@@ -168,9 +170,94 @@ pub(super) fn regex_can_start(bytes: &[u8], i: usize, ruby: bool, scan: &mut Sla
             keyword || argument
         }
     };
+    if !starts {
+        return None;
+    }
     // A regex literal never spans lines: without a closing `/` on this
-    // line, the `/` divides (or is JSX text).
-    starts && scan.closes(bytes, i)
+    // line, the `/` divides (or is JSX text). Ruby's may, when nothing
+    // follows the opener on its line and a closing `/` comes.
+    if scan.closes(bytes, i) {
+        return Some(false);
+    }
+    (ruby && ends_line(bytes, i + 1) && multiline_regex_closes(bytes, i)).then_some(true)
+}
+
+/// Only blanks follow `from` on its line.
+fn ends_line(bytes: &[u8], from: usize) -> bool {
+    bytes[from.min(bytes.len())..].iter().find(|&&b| !matches!(b, b' ' | b'\t' | b'\r')).is_none_or(|&b| b == b'\n')
+}
+
+/// A closing `/` (unescaped, outside a class) follows the regex opened at
+/// `i` within `REGEX_LOOKAHEAD` bytes.
+fn multiline_regex_closes(bytes: &[u8], i: usize) -> bool {
+    let (mut escaped, mut in_class) = (false, false);
+    for &b in &bytes[i + 1..(i + 1 + REGEX_LOOKAHEAD).min(bytes.len())] {
+        match b {
+            _ if escaped => escaped = false,
+            b'\\' => escaped = true,
+            b'[' => in_class = true,
+            b']' => in_class = false,
+            b'/' if !in_class => return true,
+            _ => {}
+        }
+    }
+    false
+}
+
+/// A byte that can start a JSX element name.
+pub(super) fn jsx_name_start(b: u8) -> bool {
+    b.is_ascii_alphabetic() || b == b'_' || b == b'$'
+}
+
+/// A `<` at `i` that opens a JSX element: in expression position (after an
+/// operator, an opening bracket, `=>` or `return`) and followed by a tag
+/// name or `>` (a fragment). Not a comparison (`a < b`, `a<b`), a shift,
+/// or a TSX generic arrow function (`<T,>(x)`, `<T extends U>(x)`).
+pub(super) fn jsx_can_start(bytes: &[u8], i: usize) -> bool {
+    let Some(&next) = bytes.get(i + 1) else { return false };
+    if next != b'>' && !jsx_name_start(next) {
+        return false;
+    }
+    let mut k = i;
+    while k > 0 && bytes[k - 1].is_ascii_whitespace() {
+        k -= 1;
+    }
+    let expression = k == 0 || {
+        let prev = bytes[k - 1];
+        if prev == b'>' {
+            k >= 2 && bytes[k - 2] == b'='
+        } else if b"(,=:[!&|?{;".contains(&prev) {
+            true
+        } else {
+            let end = k;
+            while k > 0 && bytes[k - 1].is_ascii_alphabetic() {
+                k -= 1;
+            }
+            let whole = k == 0 || !(word_byte(bytes[k - 1]) || matches!(bytes[k - 1], b'$' | b'.'));
+            whole && matches!(&bytes[k..end], b"return" | b"yield" | b"default")
+        }
+    };
+    if !expression || next == b'>' {
+        return expression;
+    }
+    // The tag name, then what follows it.
+    let mut k = i + 1;
+    while bytes.get(k).is_some_and(|&b| word_byte(b) || matches!(b, b'$' | b'.' | b':' | b'-')) {
+        k += 1;
+    }
+    match bytes.get(k) {
+        // `type F = <T>(x: T) => T`: a generic function type.
+        Some(b'>') => !(next.is_ascii_uppercase() && bytes.get(k + 1) == Some(&b'(')),
+        Some(b'/' | b'\n' | b'\r') => true,
+        Some(b' ' | b'\t') => {
+            while matches!(bytes.get(k), Some(b' ' | b'\t')) {
+                k += 1;
+            }
+            // `<T extends U>`: a type parameter.
+            !(bytes[k..].starts_with(b"extends") && bytes.get(k + 7).is_some_and(|b| b.is_ascii_whitespace()))
+        }
+        _ => false,
+    }
 }
 
 /// Whether `b` can be part of an identifier.
@@ -188,6 +275,8 @@ pub(super) struct Heredoc {
     tag: [u8; MAX_HEREDOC_TAG],
     len: u8,
     indented: bool,
+    /// Not single-quoted: Ruby `#{..}` embeds code.
+    pub(super) interpolating: bool,
 }
 
 /// `<<~SQL`, `<<-EOS`, `<<'EOF'`, `<<"A"`, Ruby `<<ID` (uppercase) and shell
@@ -223,7 +312,7 @@ pub(super) fn heredoc_at(bytes: &[u8], i: usize, shell: bool) -> Option<Heredoc>
     if quote.is_none() && if shell { !upper || spaced || (i > 0 && word_byte(bytes[i - 1])) } else { !indented && !(upper && after_space) } {
         return None;
     }
-    let mut h = Heredoc { tag: [0; MAX_HEREDOC_TAG], len: tag.len() as u8, indented };
+    let mut h = Heredoc { tag: [0; MAX_HEREDOC_TAG], len: tag.len() as u8, indented, interpolating: quote != Some(b'\'') };
     h.tag[..tag.len()].copy_from_slice(tag);
     Some(h)
 }
