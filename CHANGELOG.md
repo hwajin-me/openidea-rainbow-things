@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.12.34
+
+- Fixed a hang on a long line with a non-ASCII character (a minified file with a `©`): every word's column was counted from the line start again. Columns now count on from the previous word.
+- Fixed slow scans of text with many unclosed brackets: a bracket's per-kind depth walked the whole open stack; it is now a counter.
+- C#: verbatim strings (`@"C:\dir\"`, `$@"..."`, `""` inside) no longer swallow the code after them; raw `"""` strings span lines, ordinary strings end at their line.
+- Tag names: an opening tag without an end tag (`<li>`, `<p>`, or a generic such as `ref<number>(0)` in a Vue or TSX script) no longer pushes every later tag one level deeper.
+- Indent guides (`selected`/`related`) are drawn on the lines around the caret, so a caret deep in a block longer than 2,000 lines keeps its guide; enclosing blocks are found without a search back through the brackets.
+- Fewer host calls: the caret is asked for only while unknown (not on every event batch), and settings read several times per load are read once.
+
 ## 0.12.33
 
 - Settings split into seven pages (Overview, Colors, Brackets, Caret & scope, Indents, Variables, Tags & advanced) with short groups, short titles and one-line descriptions; the main switches are on Overview.

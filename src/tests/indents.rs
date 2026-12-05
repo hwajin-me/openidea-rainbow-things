@@ -103,3 +103,25 @@ fn related_outer_blocks_fade() {
     assert!(bg(4).ends_with(&format!("{:02x}", 40 * 255 / 100)) || bg(4).len() == 9, "{}", bg(4));
     assert_ne!(bg(0)[7..], bg(4)[7..], "outer block is fainter");
 }
+
+/// A caret deep in a long block still gets its guide: guides are drawn on
+/// the lines around the caret, not on the block's first lines only.
+#[test]
+fn selected_guide_reaches_a_caret_deep_in_a_long_block() {
+    let (mock, mut plugin) = install_and_activate();
+    mock.set_setting("indentsReach", "\"selected\"");
+    mock.set_setting("indentStyle", "\"block\"");
+    mock.set_setting("indentBaseTint", "false");
+    let mut text = String::from("fn a() {\n");
+    for i in 0..5000 {
+        text.push_str(&format!("    let v{i} = {i};\n"));
+    }
+    text.push_str("}\n");
+    let path = open(&mock, &mut plugin, "a.rs", &text);
+    caret(&mock, &mut plugin, &path, 4000, 6);
+    let lines: Vec<u32> = all_styled(&mock, &path).iter()
+        .filter(|d| (d.range.start.character, d.range.end.character) == (0, 4))
+        .map(|d| d.range.start.line).collect();
+    assert!(lines.contains(&4000), "guide at the caret's line");
+    assert!(lines.iter().all(|l| l.abs_diff(4000) <= crate::huge::WINDOW_LINES), "only around the caret: {:?}..{:?}", lines.first(), lines.last());
+}

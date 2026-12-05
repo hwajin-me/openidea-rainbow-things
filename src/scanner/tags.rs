@@ -27,8 +27,12 @@ pub(crate) fn scan_tags(text: &str) -> Vec<TagName> {
         }
         text.get(j..)?.chars().next().map(|c| (c, c.len_utf8()))
     };
-    let mut out = Vec::new();
-    let mut stack: Vec<String> = Vec::new();
+    // Tags in text order: range, name id, closing, and whether an opening
+    // one can hold children (not self-closing or void).
+    let mut tags: Vec<(Range, u32, bool, bool)> = Vec::new();
+    let mut ids: std::collections::HashMap<String, u32> = std::collections::HashMap::new();
+    // Closing tags per name id.
+    let mut closers: Vec<u32> = Vec::new();
     let mut i = 0;
     while i < bytes.len() {
         let Some(n) = memchr_lt(&bytes[i..]) else { break };
@@ -57,20 +61,41 @@ pub(crate) fn scan_tags(text: &str) -> Vec<TagName> {
         let k = bytes[end..limit].iter().position(|&b| b == b'>').map_or(limit, |n| end + n);
         let self_closing = k > 0 && bytes.get(k - 1) == Some(&b'/');
         let range = Range { start: cur.at(start), end: cur.at(end) };
+        let holds = !closing && !self_closing && !VOID_TAGS.contains(&name.as_str());
+        let next = ids.len() as u32;
+        let id = *ids.entry(name).or_insert(next);
+        if id == next {
+            closers.push(0);
+        }
+        closers[id as usize] += u32::from(closing);
+        tags.push((range, id, closing, holds));
+        i = k;
+    }
+    // An opening tag nests what follows only while a closing tag is left
+    // for it: `<li>` or `<p>` without an end tag, and what merely looks like
+    // a tag (a generic `ref<number>(0)` in a Vue or TSX script), would
+    // otherwise push every later tag one level deeper.
+    let mut open = vec![0u32; closers.len()];
+    let mut stack: Vec<u32> = Vec::new();
+    let mut out = Vec::with_capacity(tags.len());
+    for (range, id, closing, holds) in tags {
+        let k = id as usize;
         if closing {
-            let at = stack.iter().rposition(|n| *n == name);
-            let depth = at.unwrap_or(stack.len());
+            closers[k] -= 1;
+            let at = stack.iter().rposition(|n| *n == id);
+            out.push(TagName { range, depth: at.unwrap_or(stack.len()) });
             if let Some(at) = at {
-                stack.truncate(at);
+                for n in stack.drain(at..) {
+                    open[n as usize] -= 1;
+                }
             }
-            out.push(TagName { range, depth });
         } else {
             out.push(TagName { range, depth: stack.len() });
-            if !self_closing && !VOID_TAGS.contains(&name.as_str()) {
-                stack.push(name);
+            if holds && open[k] < closers[k] {
+                open[k] += 1;
+                stack.push(id);
             }
         }
-        i = k;
     }
     out
 }

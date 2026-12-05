@@ -572,7 +572,7 @@ impl RainbowThings {
             state.indents[from..].iter().take_while(move |b| b.range.start.line == l).filter(|b| !b.partial)
         };
         if settings.indent_selected {
-            Self::guide_items(settings, state, items);
+            Self::guide_items(settings, state, line, items);
             return;
         }
         if settings.indent_current == 0 {
@@ -608,7 +608,11 @@ impl RainbowThings {
     /// Rainbow Brackets' indent guides: one thin line in the bracket's
     /// color down the caret's block ("only selected"), or down every block
     /// the caret's line is in ("all related").
-    fn guide_items(settings: &Settings, state: &FileState, items: &mut Vec<StyledDecoration>) {
+    fn guide_items(settings: &Settings, state: &FileState, caret_line: u32, items: &mut Vec<StyledDecoration>) {
+        // Only on the lines around the caret, like bars and fills: a guide
+        // drawn from the block's top would end before reaching a caret deep
+        // in a long block.
+        let (lo, hi) = window_around(caret_line);
         let mut scope = state.scope;
         let mut nth = 0u32;
         while let Some(i) = scope {
@@ -635,7 +639,7 @@ impl RainbowThings {
                         settings.bracket_color(open)
                     };
                     let color = with_alpha(&base, opacity);
-                    for l in top + 1..bottom.min(top + 2000) {
+                    for l in (top + 1).max(lo)..bottom.min(hi.saturating_add(1)) {
                         // Only through indentation: never over code.
                         // The whole indentation level, never one cell of it:
                         // the host paints cells, not thin lines.
@@ -652,10 +656,9 @@ impl RainbowThings {
                     }
                 }
             }
-            // The enclosing pair: the nearest earlier opener whose partner
-            // closes after this one.
-            let end = open.partner.unwrap_or(i);
-            scope = (0..i).rev().take(20_000).find(|&j| state.brackets[j].partner.is_some_and(|p| p > end && p > j));
+            // The enclosing pair, recorded by the scan (no search back
+            // through the brackets for each level).
+            scope = (open.scope_parent != u32::MAX).then_some(open.scope_parent as usize);
         }
     }
 

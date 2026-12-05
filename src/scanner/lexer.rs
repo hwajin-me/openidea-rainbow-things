@@ -408,6 +408,10 @@ impl Lexer {
             // `${` / `#{`: the sigil stays string, the braces and what is
             // between them are code.
             return self.open_interpolation(Mode::Quote(q), skip);
+        } else if q.raw && ch == b'"' && bytes.get(i + 1) == Some(&b'"') {
+            // `""` inside a verbatim string is one quote, not its end.
+            self.start_tail(2, skip.strings);
+            return Step::Again;
         } else if ch == q.delimiter && (!q.triple || starts_with_three(bytes, i, ch)) {
             self.mode = Mode::Code;
             if q.triple {
@@ -470,6 +474,10 @@ impl Lexer {
                     return hide(skip.strings);
                 }
                 self.open_quote(bytes, lang, skip, i)
+            }
+            b'"' if lang.has(VERBATIM_STRINGS) && verbatim_prefix(bytes, i) => {
+                self.mode = Mode::Quote(Quote { delimiter: b'"', multiline: true, escaped: false, raw: true, triple: false });
+                hide(skip.strings)
             }
             b'"' => self.open_quote(bytes, lang, skip, i),
             b'`' if lang.backtick_strings => self.open_quote(bytes, lang, skip, i),

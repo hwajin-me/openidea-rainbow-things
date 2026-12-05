@@ -61,6 +61,9 @@ pub(crate) const HEREDOCS: u16 = 512;
 /// JSX elements, whose text has no string or comment syntax (JavaScript,
 /// JSX, TSX; not `.ts`).
 pub(crate) const JSX: u16 = 1024;
+/// C# verbatim strings `@"C:\dir\"`: backslashes are plain text, `""` is a
+/// quote, and they span lines.
+pub(crate) const VERBATIM_STRINGS: u16 = 2048;
 
 impl Lang {
     /// Default comment and quote rules for C-like source.
@@ -182,7 +185,8 @@ impl Lang {
             "swift" | "scala" => Lang { multiline_strings: true, features: NESTED_COMMENTS | TRIPLE_QUOTES, ..Self::C_LIKE },
             "go" => Lang { multiline_strings: true, single_quote_strings: false, features: RAW_BACKTICKS, ..Self::C_LIKE },
             "java" | "groovy" | "gradle" | "dart" => Lang { multiline_strings: true, features: TRIPLE_QUOTES, ..Self::C_LIKE },
-            "cs" => Lang { multiline_strings: true, ..Self::C_LIKE },
+            // Only verbatim (`@"`) and raw (`"""`) strings span lines.
+            "cs" => Lang { features: VERBATIM_STRINGS | TRIPLE_QUOTES, ..Self::C_LIKE },
             _ => Self::C_LIKE,
         }
     }

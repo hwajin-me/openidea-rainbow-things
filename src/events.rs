@@ -41,13 +41,13 @@ impl RainbowThings {
         // the user is, not at the top.
         if let Some(ed) = ctx.editor() {
             let path = ed.path();
-            if let Some(r) = ed.selections().ok().and_then(|s| s.into_iter().next()) {
+            // Asked only while the caret is unknown: this runs on every
+            // batch, and a caret move is one.
+            if self.files.get(&path).is_none_or(|st| st.caret_pos.is_none())
+                && let Some(r) = ed.selections().ok().and_then(|s| s.into_iter().next()) {
                 let st = self.files.entry(path).or_default();
-                if st.caret_pos.is_none() {
-                    st.caret_pos = Some((r.start.line, r.start.character));
-                    let l = r.start.line;
-                    st.window = window_around(l);
-                }
+                st.caret_pos = Some((r.start.line, r.start.character));
+                st.window = window_around(r.start.line);
             }
         }
         // Open editors, fetched at most once per batch (a checkout can bring

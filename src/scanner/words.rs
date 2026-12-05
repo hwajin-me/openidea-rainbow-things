@@ -99,6 +99,8 @@ fn scan_words_and_docs<'a>(s: &Scanned<'a>, from: usize, to: usize, line0: u32, 
         doc_resume: from,
         doc_line_start: from,
         pending: None,
+        col_at: from,
+        col_base: 0,
     };
     let mut i = from;
     'blocks: while i < n {
@@ -212,6 +214,12 @@ struct WordScan<'s, 'a> {
     doc_resume: usize,
     doc_line_start: usize,
     pending: Option<(usize, WordOccurrence<'a>)>,
+    // On a non-ASCII line: the byte the column was last counted up to and
+    // that column, so each word counts on from the previous one. Counting
+    // from the line start every time is quadratic on a long line (a
+    // minified file with one non-ASCII char is megabytes of one line).
+    col_at: usize,
+    col_base: u32,
 }
 
 impl<'a> WordScan<'_, 'a> {
@@ -299,7 +307,11 @@ impl<'a> WordScan<'_, 'a> {
         let col = if self.ascii_line {
             (start - self.line_start) as u32
         } else {
-            text[self.line_start..start].chars().map(|c| c.len_utf16() as u32).sum()
+            let (from, base) = if (self.line_start..=start).contains(&self.col_at) { (self.col_at, self.col_base) } else { (self.line_start, 0) };
+            // Char starts count one UTF-16 unit; 4-byte chars count two.
+            let col = base + bytes[from..start].iter().map(|&b| u32::from(b & 0xC0 != 0x80) + u32::from(b >= 0xF0)).sum::<u32>();
+            (self.col_at, self.col_base) = (start, col);
+            col
         };
         let width = if ascii_run { word.len() as u32 } else { word.encode_utf16().count() as u32 };
         if !ascii_run {

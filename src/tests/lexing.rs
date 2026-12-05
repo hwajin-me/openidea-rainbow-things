@@ -360,3 +360,76 @@ fn tag_positions_count_utf16_columns() {
     let cols: Vec<_> = t.iter().map(|x| (x.range.start.line, x.range.start.character, x.range.end.character, x.depth)).collect();
     assert_eq!(cols, vec![(0, 5, 8, 0), (0, 11, 12, 1), (0, 16, 19, 0), (1, 13, 17, 0)]);
 }
+
+#[test]
+fn csharp_verbatim_strings_keep_backslashes_and_doubled_quotes() {
+    // A verbatim string ending in a backslash used to swallow code up to
+    // the next quote, inverting strings and code for the rest of the file.
+    let text = "var p = @\"C:\\dir\\\"; f(a);\nvar q = $@\"say \"\"(hi\"\" {x}\"; g[1];\nvar r = @\"line (\nmore )\"; h{};\n";
+    assert_eq!(chars("a.cs", text), "()[]{}");
+    assert!(all_paired("a.cs", text));
+    // Ordinary strings still end at their line.
+    assert_eq!(chars("a.cs", "var s = \"a\\\"(\"; f(b);\n"), "()");
+}
+
+#[test]
+fn per_kind_depths_count_only_their_own_kind() {
+    let b = lexed_with("a.rs", "[(<{([])}>)]", Kinds { per_kind: true, angle_all: true, ..Kinds::default() });
+    assert_eq!(b, [('[', 0), ('(', 0), ('<', 0), ('{', 0), ('(', 1), ('[', 1), (']', 1), (')', 1), ('}', 0), ('>', 0), (')', 0), (']', 0)]);
+    // A comparison guessed as `<` and dropped at `;` no longer counts.
+    let b = lexed_with("a.rs", "a<b; Vec<u8>", Kinds { per_kind: true, ..Kinds::default() });
+    assert_eq!(b, [('<', 0), ('>', 0)]);
+}
+
+fn lexed_with(path: &str, text: &str, kinds: Kinds) -> Vec<(char, usize)> {
+    let s = crate::scanner::scan(text, &Lang::for_path(path), Skip::default());
+    crate::scanner::scan_brackets_range(&s, kinds, 0, text.len(), 0, &[], true)
+        .brackets
+        .iter()
+        .filter(|b| b.ch != crate::scanner::NOT_A_BRACKET)
+        .map(|b| (b.ch, b.depth))
+        .collect()
+}
+
+/// Many unclosed openers: each bracket's depth is a lookup, not a walk
+/// over everything still open (which made this quadratic).
+#[test]
+fn unclosed_openers_scan_in_linear_time() {
+    let text = "(\n".repeat(200_000);
+    let started = std::time::Instant::now();
+    let b = lexed_with("a.txt", &text, Kinds { per_kind: true, ..Kinds::default() });
+    assert_eq!(b.len(), 200_000);
+    assert_eq!(b.last().map(|b| b.1), Some(199_999));
+    assert!(started.elapsed() < std::time::Duration::from_secs(2), "{:?}", started.elapsed());
+}
+
+/// One long non-ASCII line (a minified file with a `©`): columns count on
+/// from the previous word instead of from the line start for every word.
+#[test]
+fn words_on_a_long_non_ascii_line_scan_in_linear_time() {
+    let mut text = String::from("/* © */ ");
+    for i in 0..150_000 {
+        text.push_str(&format!("v{i}=é+w;"));
+    }
+    let s = crate::scanner::scan(&text, &Lang::for_path("a.js"), Skip::default());
+    let started = std::time::Instant::now();
+    let words = crate::scanner::words_with_docs(&s, 0, text.len(), 0, false);
+    assert!(started.elapsed() < std::time::Duration::from_secs(2), "{:?}", started.elapsed());
+    // Columns match a count from the line start.
+    for w in words.iter().step_by(9973).chain(words.last()) {
+        let at = w.text.as_ptr() as usize - text.as_ptr() as usize;
+        assert_eq!(w.range.start.character as usize, text[..at].encode_utf16().count(), "{}", w.text);
+    }
+    assert_eq!(words.len(), 450_000);
+}
+
+#[test]
+fn tags_without_an_end_tag_do_not_deepen_what_follows() {
+    let depths = |t: &str| crate::scanner::scan_tags(t).iter().map(|t| t.depth).collect::<Vec<_>>();
+    // `<li>` / `<p>` with optional end tags.
+    assert_eq!(depths("<ul><li>a<li>b<li>c</ul><p>x<p>y<div></div>"), [0, 1, 1, 1, 0, 0, 0, 0, 0]);
+    // A generic in a Vue script is no element.
+    assert_eq!(depths("<script>const n = ref<number>(0)</script><template><div><b>x</b></div></template>"), [0, 1, 0, 0, 1, 2, 2, 1, 0]);
+    // Properly nested same-name tags still nest.
+    assert_eq!(depths("<div><div><div></div></div></div>"), [0, 1, 2, 2, 1, 0]);
+}

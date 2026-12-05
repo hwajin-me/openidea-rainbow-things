@@ -231,6 +231,12 @@ impl Settings {
             s_bool("indentErrorHighlight", true).then(|| s_color("indentErrorColor", "#ff1744")).flatten();
         let arrow_tokens: Vec<String> =
             s_str("arrowTokens", "auto").split(',').map(|t| t.trim().to_string()).filter(|t| !t.is_empty()).collect();
+        // Read once each: every read is a host call, and settings load on
+        // activation, on every change and every few seconds while editing.
+        let arrows = s_bool("arrows", true);
+        let scope_style = s_str("scopeStyle", "highlight");
+        let indent_style = s_str("indentStyle", "block");
+        let indents_reach = s_str("indentsReach", "selected");
         let mut s = Settings {
             fingerprint: 0,
             var_neighbor_lines: if s_bool("variablesNeighborDistinct", true) {
@@ -263,18 +269,18 @@ impl Settings {
                 curly: s_bool("curlyBrackets", true),
                 angle: s_bool("angleBrackets", true),
                 angle_all: s_str("angleBracketsMode", "generics") == "all",
-                arrow_fat: s_bool("arrows", true) && arrow_tokens.iter().any(|t| t == "=>" || t == "auto"),
-                arrow_thin: s_bool("arrows", true) && arrow_tokens.iter().any(|t| t == "->"),
+                arrow_fat: arrows && arrow_tokens.iter().any(|t| t == "=>" || t == "auto"),
+                arrow_thin: arrows && arrow_tokens.iter().any(|t| t == "->"),
                 fat_after_paren: false,
                 pipes: false,
                 anon: 0,
                 per_kind: s_bool("bracketDepthPerKind", true),
             },
-            arrows_auto: s_bool("arrows", true) && arrow_tokens.iter().any(|t| t == "auto"),
+            arrows_auto: arrows && arrow_tokens.iter().any(|t| t == "auto"),
             anonymous: s_bool("anonymousFunctions", true),
             bracket_bg_opacity: s_num("bracketBackgroundOpacity", 0.0, 0.0, 100.0) as u32,
-            scope: s_bool("scopeBackground", true) && s_str("scopeStyle", "highlight") != "none",
-            indent_line: s_str("indentStyle", "block") == "line",
+            scope: s_bool("scopeBackground", true) && scope_style != "none",
+            indent_line: indent_style == "line",
             tags: s_bool("tagNames", true),
             tag_bg_opacity: s_num("tagNameBackgroundOpacity", 15.0, 0.0, 100.0) as u32,
             tag_extensions: s_str("tagNameExtensions", "html,htm,xml,xhtml,svg,vue,svelte,jsx,tsx,xaml,axaml,plist")
@@ -289,9 +295,9 @@ impl Settings {
                 .flat_map(language_extensions)
                 .collect(),
             scope_opacity: s_num("scopeOpacity", 6.0, 1.0, 100.0) as u32,
-            scope_fill: matches!(s_str("scopeStyle", "highlight").as_str(), "highlight" | "highlight+border"),
-            scope_border: matches!(s_str("scopeStyle", "highlight").as_str(), "border" | "highlight+border"),
-            scope_restrain: s_str("scopeStyle", "highlight") == "restrain",
+            scope_fill: matches!(scope_style.as_str(), "highlight" | "highlight+border"),
+            scope_border: matches!(scope_style.as_str(), "border" | "highlight+border"),
+            scope_restrain: scope_style == "restrain",
             scope_border_strength: s_num("scopeBorderStrength", 70.0, 5.0, 100.0) as u32,
             scope_restrain_strength: s_num("scopeRestrainStrength", 55.0, 5.0, 100.0) as u32,
             scope_restrain_color: {
@@ -325,8 +331,8 @@ impl Settings {
             match_text: s_color("caretMatchTextColor", "auto"),
             match_tint: s_num("caretMatchOpacity", 45.0, 5.0, 100.0) as u32,
             indents: s_bool("indents", true),
-            indent_selected: s_str("indentsReach", "selected") != "all",
-            indent_related: s_str("indentsReach", "selected") == "related",
+            indent_selected: indents_reach != "all",
+            indent_related: indents_reach == "related",
             indent_guide_level_color: s_str("indentGuideColor", "bracket") == "indent",
             indent_guide_fade: s_bool("indentGuideFade", false),
             indent_base: s_bool("indentBaseTint", true),
@@ -336,7 +342,7 @@ impl Settings {
             indent_auto: s_bool("indentWidthAuto", true),
             indent_opacity: {
                 // 25 (block) and 70 (line) both count as the default.
-                let style_default = if s_str("indentStyle", "block") == "line" { 70.0 } else { 25.0 };
+                let style_default = if indent_style == "line" { 70.0 } else { 25.0 };
                 // 0 means "from the preset / style"; any other value always wins,
                 // even one that happens to equal a default.
                 match host::setting_number("indentOpacity").map(f64::round) {

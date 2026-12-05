@@ -78,12 +78,19 @@ pub(super) fn rust_raw_string_hashes(bytes: &[u8], i: usize) -> Option<usize> {
     (!word_before).then_some(hashes)
 }
 
+/// The `"` at `i` opens a C# verbatim string: `@"`, `$@"` or `@$"`.
+pub(super) fn verbatim_prefix(bytes: &[u8], i: usize) -> bool {
+    i > 0 && (bytes[i - 1] == b'@' || (bytes[i - 1] == b'$' && i > 1 && bytes[i - 2] == b'@'))
+}
+
 /// C++14 `1'000'000` / `0xFF'FF`: a quote between digits.
 pub(super) fn digit_separator(bytes: &[u8], i: usize) -> bool {
     i > 0 && bytes[i - 1].is_ascii_hexdigit() && bytes.get(i + 1).is_some_and(u8::is_ascii_hexdigit) && {
         // The number must start with a digit, not be an identifier like `a'b'`.
+        // Bounded: no number is this long, and an unbounded walk is
+        // quadratic on a long run of quotes and letters.
         let mut k = i;
-        while k > 0 && (bytes[k - 1].is_ascii_alphanumeric() || bytes[k - 1] == b'\'') {
+        while k > 0 && i - k < 64 && (bytes[k - 1].is_ascii_alphanumeric() || bytes[k - 1] == b'\'') {
             k -= 1;
         }
         bytes[k].is_ascii_digit()

@@ -100,6 +100,16 @@ fn opener_of(close: char) -> char {
     }
 }
 
+/// Index of an opener's kind in the per-kind open counts.
+fn kind_of(open: char) -> usize {
+    match open {
+        '(' => 0,
+        '[' => 1,
+        '{' => 2,
+        _ => 3,
+    }
+}
+
 fn enabled(kinds: &Kinds, c: char) -> bool {
     match c {
         '(' | ')' => kinds.round,
@@ -128,8 +138,9 @@ fn is_generic_open(text: &str, i: usize) -> bool {
 
 /// Pops `<` guesses off the top of the stack: they were comparisons, so
 /// they are neither colored nor flagged.
-fn drop_guessed_angles(stack: &mut Vec<(char, Option<usize>, u32, u32)>, out: &mut [Bracket]) {
+fn drop_guessed_angles(stack: &mut Vec<(char, Option<usize>, u32, u32)>, out: &mut [Bracket], open_kinds: &mut [usize; 4]) {
     while stack.last().is_some_and(|t| t.0 == '<') {
+        open_kinds[3] = open_kinds[3].saturating_sub(1);
         if let Some((_, Some(oi), _, _)) = stack.pop() {
             out[oi].ch = NOT_A_BRACKET;
         }
@@ -189,6 +200,13 @@ pub(crate) fn scan_brackets_from(s: &Scanned, kinds: Kinds, span: std::ops::Rang
     let mut pipe_close: Option<(usize, usize)> = None;
     // (opener, index in out; None when it opened before `from` or is not kept, line, col)
     let mut stack: Vec<(char, Option<usize>, u32, u32)> = open.iter().map(|o| (o.ch, None, o.line, o.col)).collect();
+    // Open brackets per kind, kept in step with `stack`: a per-kind depth is
+    // then one lookup instead of a walk over the whole stack per bracket
+    // (quadratic in text with many unclosed openers).
+    let mut open_kinds = [0usize; 4];
+    for t in &stack {
+        open_kinds[kind_of(t.0)] += 1;
+    }
     // Only these bytes can change anything; the rest are skipped at once.
     let interesting = match (keep, kinds.anon != 0) {
         (false, _) => &INDEX_BYTES,
@@ -267,7 +285,7 @@ pub(crate) fn scan_brackets_from(s: &Scanned, kinds: Kinds, span: std::ops::Rang
         // (`if a<b {`), was a comparison: type parameters never contain them.
         let ends_statement = bytes[i] == b';' || (bytes[i] == b'{' && i > 0 && matches!(bytes[i - 1], b' ' | b'\t' | b')'));
         if ends_statement && s.code.get(i) {
-            drop_guessed_angles(&mut stack, &mut out);
+            drop_guessed_angles(&mut stack, &mut out, &mut open_kinds);
         }
         if !matches!(bytes[i], b'(' | b')' | b'[' | b']' | b'{' | b'}' | b'<' | b'>') || !s.code.get(i) || !enabled(&kinds, ch) {
             continue;
@@ -284,19 +302,20 @@ pub(crate) fn scan_brackets_from(s: &Scanned, kinds: Kinds, span: std::ops::Rang
         if matches!(ch, '(' | '[' | '{' | '<') {
             let idx = keep.then_some(out.len());
             stack.push((ch, idx, p.line, p.character));
+            open_kinds[kind_of(ch)] += 1;
             if keep {
-                let depth = if kinds.per_kind { stack.iter().filter(|t| t.0 == ch).count() - 1 } else { stack.len() - 1 };
+                let depth = if kinds.per_kind { open_kinds[kind_of(ch)] - 1 } else { stack.len() - 1 };
                 out.push(Bracket { range, depth, ch, partner: None, outside: false, scope_parent: u32::MAX });
             }
             continue;
         }
         // An unclosed `<` (a comparison we guessed wrong) never blocks a real closer.
         if ch != '>' {
-            drop_guessed_angles(&mut stack, &mut out);
+            drop_guessed_angles(&mut stack, &mut out, &mut open_kinds);
         }
         let opener = opener_of(ch);
         let depth = if kinds.per_kind {
-            stack.iter().filter(|t| t.0 == opener).count().saturating_sub(1)
+            open_kinds[kind_of(opener)].saturating_sub(1)
         } else {
             stack.len().saturating_sub(1)
         };
@@ -304,6 +323,7 @@ pub(crate) fn scan_brackets_from(s: &Scanned, kinds: Kinds, span: std::ops::Rang
         let mut outside = false;
         if stack.last().is_some_and(|t| t.0 == opener_of(ch))
             && let Some((_, oi, _, _)) = stack.pop() {
+            open_kinds[kind_of(opener)] -= 1;
             match oi {
                 Some(oi) => {
                     partner = Some(oi);
