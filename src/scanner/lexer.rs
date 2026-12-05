@@ -415,6 +415,9 @@ fn digit_separator(bytes: &[u8], i: usize) -> bool {
     }
 }
 
+/// Longest regex literal looked for, in bytes.
+const REGEX_LOOKAHEAD: usize = 1024;
+
 /// A `/` that starts a regular expression rather than dividing: at the start
 /// of an expression (after an operator or opening bracket, or `return`).
 fn regex_can_start(bytes: &[u8], i: usize) -> bool {
@@ -425,7 +428,8 @@ fn regex_can_start(bytes: &[u8], i: usize) -> bool {
     }
     // A regex literal never spans lines: without a closing `/` on this
     // line, the `/` divides (or is JSX text).
-    if !bytes[i + 1..].iter().take_while(|&&b| b != b'\n').any(|&b| b == b'/') {
+    // The look-ahead is bounded so minified one-line files stay linear.
+    if !bytes[i + 1..].iter().take(REGEX_LOOKAHEAD).take_while(|&&b| b != b'\n').any(|&b| b == b'/') {
         return false;
     }
     let mut k = i;
@@ -438,6 +442,10 @@ fn regex_can_start(bytes: &[u8], i: usize) -> bool {
     let prev = bytes[k - 1];
     // Not after `}`: that is JSX text (`{a}/{b}`) far more often than a
     // regex after a block.
+    // `i++ / 2`, `i-- / 2`: a finished operand, so the `/` divides.
+    if matches!(prev, b'+' | b'-') && k >= 2 && bytes[k - 2] == prev {
+        return false;
+    }
     if b"(,=:[!&|?{;+-*%<>~^".contains(&prev) {
         return true;
     }

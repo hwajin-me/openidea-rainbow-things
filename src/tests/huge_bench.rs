@@ -146,10 +146,11 @@ fn corpus_unmatched_brackets() {
         let un: Vec<_> = run.brackets.iter().filter(|b| b.partner.is_none() && !b.outside && matches!(b.ch, '(' | ')' | '[' | ']' | '{' | '}')).collect();
         if !un.is_empty() {
             bad += 1;
-            for b in un.iter().take(3) { let line = text.lines().nth(b.range.start.line as usize).unwrap_or(""); println!("  at {}:{} {:?}", b.range.start.line + 1, b.range.start.character, line.trim().chars().take(120).collect::<String>()); }
-            let b = un[0];
-            let line = text.lines().nth(b.range.start.line as usize).unwrap_or("");
-            println!("UNMATCHED {} x{} {}:{} {:?}", path, un.len(), b.range.start.line + 1, b.range.start.character, line.trim().chars().take(100).collect::<String>());
+            println!("UNMATCHED {} x{}", path, un.len());
+            for b in un.iter().take(3) {
+                let line = text.lines().nth(b.range.start.line as usize).unwrap_or("");
+                println!("  at {}:{} {:?}", b.range.start.line + 1, b.range.start.character, line.trim().chars().take(120).collect::<String>());
+            }
         }
     }
     slow.sort();

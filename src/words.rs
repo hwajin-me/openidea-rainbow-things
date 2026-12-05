@@ -107,8 +107,8 @@ fn neighbor_graph(occ: &[(Range, u32)], names: usize, span: u32) -> Vec<Vec<u32>
         }
         for &(l, other) in &recent {
             if other != id && last_line[other as usize] == Some(l) {
-                neighbors[id as usize].push(other);
-                neighbors[other as usize].push(id);
+                push_neighbor(&mut neighbors[id as usize], other);
+                push_neighbor(&mut neighbors[other as usize], id);
             }
         }
         // Seen again: its old entry goes stale and a fresh one is queued.
@@ -125,6 +125,16 @@ fn neighbor_graph(occ: &[(Range, u32)], names: usize, span: u32) -> Vec<Vec<u32>
         list.dedup();
     }
     neighbors
+}
+
+/// Add a neighbor, compacting duplicates whenever the list doubles: two
+/// names seen together a million times stay one entry, not a million.
+fn push_neighbor(list: &mut Vec<u32>, other: u32) {
+    list.push(other);
+    if list.len() >= 64 && list.len().is_power_of_two() {
+        list.sort_unstable();
+        list.dedup();
+    }
 }
 
 /// Distance in degrees between two hues on the color wheel.
@@ -228,3 +238,19 @@ fn is_keyword(word: &str, ext: &str) -> bool {
     KEYWORDS.contains(&word) || language_keywords(ext).contains(&word)
 }
 
+
+#[cfg(test)]
+mod graph_tests {
+    use super::*;
+    use openidea_plugin::Position;
+
+    #[test]
+    fn repeated_pairs_keep_neighbor_lists_small() {
+        let occ: Vec<(Range, u32)> = (0..200_000u32)
+            .map(|i| (Range { start: Position::new(i / 20, 0), end: Position::new(i / 20, 1) }, i % 40))
+            .collect();
+        let g = neighbor_graph(&occ, 40, 3);
+        assert!(g.iter().all(|l| l.len() < 40));
+        assert!(g.iter().all(|l| l.capacity() < 4096), "lists grew with occurrences");
+    }
+}

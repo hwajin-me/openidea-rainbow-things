@@ -446,7 +446,12 @@ impl RainbowThings {
                 }
                 Event::Other { kind, .. } if kind == "settings-changed" => {
                     self.reload_settings();
-                    self.files.clear();
+                    // Start each file over, but keep where its caret is, so
+                    // a huge file's window stays where the user works.
+                    for st in self.files.values_mut() {
+                        let (caret_pos, window) = (st.caret_pos, st.window);
+                        *st = FileState { caret_pos, window, ..FileState::default() };
+                    }
                     self.marked.clear();
                     self.render_open();
                 }

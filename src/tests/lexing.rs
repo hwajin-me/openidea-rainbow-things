@@ -41,11 +41,21 @@ fn triple_quotes_close_at_the_end_of_a_quote_run() {
 }
 
 #[test]
+fn long_minified_line_lexes_in_linear_time() {
+    // `(/` would start a regex; none closes on this 4 MB line.
+    let text = "f(/ a, ".repeat(600_000);
+    let t = std::time::Instant::now();
+    let _ = scanner::scan(&text, &Lang::for_path("a.js"), Skip::default());
+    assert!(t.elapsed() < std::time::Duration::from_secs(2), "{:?}", t.elapsed());
+}
+
+#[test]
 fn jsx_tags_are_not_regex_literals() {
     let text = "function A({ c }: P) { return <Root className={cn(\"x\", c)} {...p} />; }\nfunction B() { return <p>{a}</p>; }\n";
     assert!(all_paired("a.tsx", text));
     assert!(all_paired("a.jsx", "const x = <div>{f(y)}</div>;\nconst z = a / b;\n"));
     assert!(all_paired("a.tsx", "const d = <p>({a.length}/{MAX} samples)</p>;\n"));
+    assert_eq!(chars("a.js", "i++ / 2; f(a / b);\nj-- / 3; g(c);\n"), "()()");
     assert_eq!(chars("a.js", "v.replace(/</g, \"(\").replace(/>/g, \")\");\n"), "()()");
 }
 

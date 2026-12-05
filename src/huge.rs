@@ -77,6 +77,26 @@ mod tests {
     }
 
     #[test]
+    #[ignore]
+    fn bench_reindex_after_edit() {
+        let _mock = openidea_plugin::mock::MockHost::install();
+        let settings = Settings::load();
+        let base = "fn a(x: Vec<u8>) {\n    let s = \"(\"; /* { */ f(x[1], |y| { y + 1 });\n}\n".repeat(700_000);
+        let mut old = Box::new(Huge::new(base.clone(), "a.rs", &settings));
+        index_fully(&mut old, &settings);
+        let mut edited = base.clone();
+        edited.insert(base.len() * 9 / 10, 'x');
+        let t = std::time::Instant::now();
+        let mut fresh = Huge::new(edited.clone(), "a.rs", &settings);
+        index_fully(&mut fresh, &settings);
+        let full = t.elapsed();
+        let t = std::time::Instant::now();
+        let mut reused = Huge::reuse(old, edited, "a.rs", &settings);
+        index_fully(&mut reused, &settings);
+        println!("re-index after an edit at 90%: fresh {full:?}, reuse {:?}", t.elapsed());
+    }
+
+    #[test]
     fn reuse_after_edit_matches_a_fresh_index() {
         let _mock = openidea_plugin::mock::MockHost::install();
         let settings = Settings::load();
@@ -247,7 +267,10 @@ impl Huge {
         if at != old.byte(start_line) || at > diff {
             return h;
         }
-        let old = *old;
+        let mut old = *old;
+        // Free the previous text before the rest is copied: two full
+        // copies of a huge file need not be alive together.
+        drop(std::mem::take(&mut old.text));
         h.code = scanner::Bits::with_prefix(&old.code, at, h.text.len());
         h.lexer = lexer;
         h.lexed = at;

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.12.11
+- Variables: neighbor lists are compacted as they grow, so a file repeating the same few names hundreds of thousands of times no longer builds a graph past the 256 MiB limit.
+- Settings changes keep each file's caret and window: a huge file is not redrawn at the top.
+- Huge files: the previous text is freed as soon as an edit's first change is found, instead of two full copies living through the re-index (which is ~9x faster than a fresh index for an edit near the end of a 2M-line file).
+- JavaScript: `/` after `i++` / `i--` divides; the regex look-ahead is bounded (1 KiB), so minified one-line files lex in linear time.
+
 ## 0.12.10
 - JSX/TSX: closing tags `</x>`, `{a}/{b}` text and `} />` no longer start regex literals that swallowed the rest of the line (every bracket after them was mismatched); a regex literal must close on its own line.
 - Kotlin/Scala/Python: a triple-quoted string ending in extra quotes (`""""x""""`) closes at the last three.

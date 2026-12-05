@@ -54,3 +54,12 @@ fn huge_index_caps_unclosed_bracket_depth() {
     assert!(h.checkpoints.iter().all(|c| c.len() <= crate::huge::MAX_OPEN_DEPTH));
     assert!(h.checkpoints.len() > 100);
 }
+
+#[test]
+fn settings_change_keeps_the_caret() {
+    let (mock, mut plugin) = install_and_activate();
+    let path = open(&mock, &mut plugin, "f.rs", "fn f() {\n  (x)\n}\n");
+    plugin.files.get_mut(&path).unwrap().caret_pos = Some((1, 3));
+    plugin.handle_events(&[Event::Other { kind: "settings-changed".into(), data: String::new() }], &mock.invocation());
+    assert_eq!(plugin.files[&path].caret_pos, Some((1, 3)));
+}
