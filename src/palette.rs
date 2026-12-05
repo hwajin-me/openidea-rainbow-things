@@ -1,0 +1,173 @@
+//! Color palettes for rainbow decorations.
+
+/// Every built-in palette: (settings name, colors in depth order).
+pub const PALETTES: &[(&str, &[&str])] = &[
+    // One Dark-like rainbow, readable on dark themes.
+    ("classic", &["#e06c75", "#e5c07b", "#98c379", "#56b6c2", "#61afef", "#c678dd"]),
+    // The Rainbow Brackets (JetBrains) default order: gold, orchid, sky blue.
+    ("jetbrains", &["#ffd700", "#da70d6", "#179fff", "#00c853", "#ff6d00", "#ff4081"]),
+    // VS Code's built-in bracket pair colorization.
+    ("vscode", &["#ffd700", "#da70d6", "#179fff"]),
+    ("pastel", &["#f28b82", "#fbbc88", "#fff3a3", "#8fd18c", "#87c7f1", "#c39af4", "#79d4c1"]),
+    ("vivid", &["#ff1744", "#ff9100", "#ffea00", "#00e676", "#00b0ff", "#d500f9"]),
+    ("neon", &["#ff2a6d", "#ff9f1c", "#f9f871", "#05ffa1", "#01cdfe", "#b967ff"]),
+    ("ocean", &["#4fc3f7", "#29b6f6", "#26c6da", "#4db6ac", "#81d4fa", "#80cbc4"]),
+    ("sunset", &["#ff6f61", "#ff8c42", "#ffc15e", "#f7567c", "#d65db1", "#9b5de5"]),
+    ("forest", &["#a3be8c", "#8fbc8f", "#ebcb8b", "#d08770", "#88c0d0", "#b48ead"]),
+    ("nord", &["#bf616a", "#d08770", "#ebcb8b", "#a3be8c", "#88c0d0", "#b48ead"]),
+    ("dracula", &["#ff5555", "#ffb86c", "#f1fa8c", "#50fa7b", "#8be9fd", "#bd93f9", "#ff79c6"]),
+    ("solarized", &["#b58900", "#cb4b16", "#dc322f", "#d33682", "#6c71c4", "#268bd2", "#2aa198", "#859900"]),
+    ("catppuccin", &["#f38ba8", "#fab387", "#f9e2af", "#a6e3a1", "#89dceb", "#89b4fa", "#cba6f7"]),
+    ("gruvbox", &["#fb4934", "#fe8019", "#fabd2f", "#b8bb26", "#8ec07c", "#83a598", "#d3869b"]),
+    // indent-rainbow's (VS Code) default soft tints.
+    ("indent-rainbow", &["#ffff40", "#7fff7f", "#ff7fff", "#4fecec"]),
+    // Darker hues for light editor themes.
+    ("light", &["#c62828", "#ef6c00", "#9e9d24", "#2e7d32", "#1565c0", "#6a1b9a"]),
+    // Identifier hues kept apart from the bracket palettes and common
+    // theme keyword/type colors, so a variable never reads as a bracket.
+    ("variables", &["#f4a6a6", "#9fd8a8", "#a9c7ff", "#f2c98a", "#d0a8f0", "#8fdcd6", "#f7a8d8", "#c8d98a", "#b8b8f5", "#f5b994", "#94d0f0", "#e0c4a8"]),
+    // Eye-friendly sets: low saturation, close lightness, nothing glaring.
+    ("soft", &["#c9b77e", "#b5a0cf", "#8cb6c9", "#9cbd9c", "#cf9d87", "#c69bad"]),
+    ("soft-variables", &["#c9a3a3", "#a3c2aa", "#a7b8d6", "#ccb890", "#bba7cf", "#9fc6c2", "#cfa9be", "#b8c49a", "#adadd6", "#cfb39c", "#9fbdd1", "#c4b5a3"]),
+    ("soft-light", &["#8a6d1f", "#8a4a8f", "#2f6a9e", "#3d7a4e", "#9a5a35", "#8a4560"]),
+    ("night", &["#a08a5c", "#a68ca8", "#8097b0", "#7fa08a", "#ad8875", "#a8848c"]),
+    // Indent tints: clear hues meant for low alpha, so depth stays readable.
+    ("indent-soft", &["#e0c75a", "#6fcf8a", "#c77dd6", "#5ab8d6"]),
+    ("monochrome", &["#e0e0e0", "#bdbdbd", "#9e9e9e", "#757575", "#616161"]),
+];
+
+/// Names of the built-in palettes, for documentation and tests.
+pub fn names() -> impl Iterator<Item = &'static str> {
+    PALETTES.iter().map(|(n, _)| *n)
+}
+
+/// Whether `s` is `#rrggbb` or `#rrggbbaa`.
+pub fn is_hex(s: &str) -> bool {
+    let b = s.as_bytes();
+    (b.len() == 7 || b.len() == 9) && b[0] == b'#' && b[1..].iter().all(u8::is_ascii_hexdigit)
+}
+
+/// Resolve a palette: `custom` reads the comma/space separated `custom`
+/// colors (invalid entries skipped); unknown names fall back to classic.
+pub fn resolve(name: &str, custom: &str) -> Vec<String> {
+    if name == "custom" {
+        let colors: Vec<String> = custom
+            .split(|c: char| c == ',' || c.is_whitespace())
+            .map(str::trim)
+            .filter(|c| is_hex(c))
+            .map(|c| c[..7].to_ascii_lowercase())
+            .collect();
+        if !colors.is_empty() {
+            return colors;
+        }
+    }
+    let found = PALETTES.iter().find(|(n, _)| *n == name).unwrap_or(&PALETTES[0]);
+    found.1.iter().map(|c| c.to_string()).collect()
+}
+
+/// The color for a nesting depth (0-based). Wraps around after `colors`.
+pub fn color_for_depth(palette: &[String], colors: usize, depth: usize) -> &str {
+    let n = colors.min(palette.len()).max(1);
+    &palette[depth % n]
+}
+
+/// FNV-1a hash of a word.
+pub fn hash(word: &str) -> u64 {
+    let mut h = 0xcbf29ce484222325u64;
+    for b in word.as_bytes() {
+        h ^= *b as u64;
+        h = h.wrapping_mul(0x100000001b3);
+    }
+    h
+}
+
+/// A stable color for an identifier, so the same name keeps its hue everywhere.
+pub fn color_for_word<'a>(palette: &'a [String], colors: usize, word: &str) -> &'a str {
+    let n = colors.min(palette.len()).max(1);
+    &palette[(hash(word) % n as u64) as usize]
+}
+
+/// `#rrggbb` plus an opacity percentage as `#rrggbbaa`.
+pub fn with_alpha(color: &str, percent: u32) -> String {
+    let a = (percent.min(100) * 255 + 50) / 100;
+    format!("{}{:02x}", &color[..7], a)
+}
+
+/// Parse `#rrggbb` into components.
+pub fn rgb(color: &str) -> (u8, u8, u8) {
+    let p = |i: usize| u8::from_str_radix(&color[i..i + 2], 16).unwrap_or(0);
+    (p(1), p(3), p(5))
+}
+
+/// Black or white, whichever reads better on `background`.
+pub fn contrast_text(background: &str) -> &'static str {
+    let (r, g, b) = rgb(background);
+    let lum = 0.299 * r as f32 + 0.587 * g as f32 + 0.114 * b as f32;
+    if lum > 140.0 { "#1e1e1e" } else { "#ffffff" }
+}
+
+/// `#rrggbb` darkened by `percent` (for light editor themes).
+pub fn darken(color: &str, percent: u32) -> String {
+    let (r, g, b) = rgb(color);
+    let k = 100 - percent.min(100);
+    let f = |c: u8| ((c as u32 * k + 50) / 100) as u8;
+    format!("#{:02x}{:02x}{:02x}", f(r), f(g), f(b))
+}
+
+/// The `i`-th of an endless run of distinct pastel hues (golden-angle
+/// steps), so neighbouring names in a block never share a color.
+/// Colors made like Rainbow Brackets' color generator: a hue family
+/// (random, red, orange, yellow, green, blue, purple, pink, monochrome)
+/// and a luminosity (auto/bright/light/dark/random).
+pub fn generate(hue: &str, luminosity: &str, n: usize) -> Vec<String> {
+    let base = match hue {
+        "red" => Some(0.0),
+        "orange" => Some(30.0),
+        "yellow" => Some(55.0),
+        "green" => Some(120.0),
+        "blue" => Some(215.0),
+        "purple" => Some(275.0),
+        "pink" => Some(325.0),
+        _ => None,
+    };
+    let mono = hue == "monochrome";
+    (0..n.max(1))
+        .map(|i| {
+            let (s, l) = match luminosity {
+                "bright" => (0.9, 0.62),
+                "light" => (0.65, 0.78),
+                "dark" => (0.7, 0.38),
+                "random" => (0.55 + (i * 37 % 40) as f32 / 100.0, 0.45 + (i * 53 % 35) as f32 / 100.0),
+                _ => (0.6, 0.68),
+            };
+            let h = match base {
+                // A family: hues within ±25° of the base, lightness varied.
+                Some(b) => (b + (i as f32 * 13.0) % 50.0 - 25.0 + 360.0) % 360.0,
+                None => (i as f32 * 137.508) % 360.0,
+            };
+            let l = if base.is_some() { (l + ((i % 3) as f32 - 1.0) * 0.08).clamp(0.2, 0.9) } else { l };
+            hsl(h, if mono { 0.0 } else { s }, if mono { 0.35 + (i % 6) as f32 * 0.09 } else { l })
+        })
+        .collect()
+}
+
+pub fn distinct(i: usize, saturation: f32, lightness: f32) -> String {
+    hsl((i as f32 * 137.508) % 360.0, saturation, lightness)
+}
+
+fn hsl(h: f32, saturation: f32, lightness: f32) -> String {
+    let (s, l) = (saturation, lightness);
+    let c = (1.0 - (2.0 * l - 1.0).abs()) * s;
+    let x = c * (1.0 - ((h / 60.0) % 2.0 - 1.0).abs());
+    let m = l - c / 2.0;
+    let (r, g, b) = match (h / 60.0) as u32 {
+        0 => (c, x, 0.0),
+        1 => (x, c, 0.0),
+        2 => (0.0, c, x),
+        3 => (0.0, x, c),
+        4 => (x, 0.0, c),
+        _ => (c, 0.0, x),
+    };
+    let f = |v: f32| ((v + m) * 255.0).round().clamp(0.0, 255.0) as u8;
+    format!("#{:02x}{:02x}{:02x}", f(r), f(g), f(b))
+}

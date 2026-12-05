@@ -1,0 +1,724 @@
+{
+  "properties": {
+    "preset": {
+      "type": "string",
+      "title": "Preset",
+      "description": "Starting point for every setting below; a value you change by hand always wins. comfort / comfort-light / night are low-strain (muted colors, faint tints). minimal: brackets + thin guides. focus: dims code outside the caret's block. intellij: the IntelliJ Rainbow Brackets / Indent Rainbow / Rainbow Variable look. vivid: high contrast.",
+      "default": "comfort",
+      "enum": [
+        "none",
+        "comfort",
+        "comfort-light",
+        "night",
+        "minimal",
+        "focus",
+        "intellij",
+        "vivid"
+      ],
+      "group": "0. Preset"
+    },
+    "palette": {
+      "type": "string",
+      "title": "Color palette",
+      "description": "Main palette. jetbrains = gold/orchid/blue (Rainbow Brackets), vscode, classic (One Dark), pastel, vivid, neon, ocean, sunset, forest, nord, dracula, solarized, catppuccin, gruvbox, light (for light themes), monochrome, or custom (see Custom colors).",
+      "default": "jetbrains",
+      "enum": [
+        "classic",
+        "jetbrains",
+        "vscode",
+        "pastel",
+        "vivid",
+        "neon",
+        "ocean",
+        "sunset",
+        "forest",
+        "nord",
+        "dracula",
+        "solarized",
+        "catppuccin",
+        "gruvbox",
+        "indent-rainbow",
+        "light",
+        "soft",
+        "soft-variables",
+        "soft-light",
+        "night",
+        "monochrome",
+        "indent-soft",
+        "generated",
+        "custom",
+        "variables"
+      ],
+      "group": "1. Colors"
+    },
+    "customColors": {
+      "type": "string",
+      "title": "Custom colors",
+      "description": "Comma-separated #rrggbb colors used when a palette is 'custom', e.g. #ff0000, #00ff00, #0000ff.",
+      "default": "",
+      "group": "1. Colors"
+    },
+    "generatorHue": {
+      "type": "string",
+      "title": "Generated palette hue",
+      "description": "For palette 'generated' (Rainbow Brackets' color generator).",
+      "default": "random",
+      "enum": [
+        "random",
+        "red",
+        "orange",
+        "yellow",
+        "green",
+        "blue",
+        "purple",
+        "pink",
+        "monochrome"
+      ],
+      "group": "1. Colors"
+    },
+    "generatorLuminosity": {
+      "type": "string",
+      "title": "Generated palette luminosity",
+      "default": "auto",
+      "enum": [
+        "auto",
+        "bright",
+        "light",
+        "dark",
+        "random"
+      ],
+      "group": "1. Colors"
+    },
+    "colors": {
+      "type": "integer",
+      "title": "Bracket/indent color count",
+      "description": "How many palette colors nesting levels cycle through.",
+      "default": 6,
+      "minimum": 1,
+      "maximum": 16,
+      "group": "1. Colors"
+    },
+    "lightThemeDarken": {
+      "type": "integer",
+      "title": "Light theme darkening (%)",
+      "description": "Bracket and variable colors are darkened by this much on light editor themes.",
+      "default": 35,
+      "minimum": 0,
+      "maximum": 90,
+      "group": "1. Colors"
+    },
+    "brackets": {
+      "type": "boolean",
+      "title": "Rainbow brackets",
+      "description": "Color (), [], {} and <> by nesting depth, in every language the editor parses.",
+      "default": true,
+      "group": "2. Brackets"
+    },
+    "bracketsPalette": {
+      "type": "string",
+      "title": "Bracket palette",
+      "description": "'inherit' uses the main palette.",
+      "default": "inherit",
+      "enum": [
+        "inherit",
+        "classic",
+        "jetbrains",
+        "vscode",
+        "pastel",
+        "vivid",
+        "neon",
+        "ocean",
+        "sunset",
+        "forest",
+        "nord",
+        "dracula",
+        "solarized",
+        "catppuccin",
+        "gruvbox",
+        "indent-rainbow",
+        "light",
+        "soft",
+        "soft-variables",
+        "soft-light",
+        "night",
+        "monochrome",
+        "indent-soft",
+        "generated",
+        "custom",
+        "variables"
+      ],
+      "group": "2. Brackets"
+    },
+    "roundBrackets": {
+      "type": "boolean",
+      "title": "Color ( )",
+      "description": "Rainbow round brackets.",
+      "default": true,
+      "group": "2. Brackets"
+    },
+    "squareBrackets": {
+      "type": "boolean",
+      "title": "Color [ ]",
+      "description": "Rainbow square brackets.",
+      "default": true,
+      "group": "2. Brackets"
+    },
+    "curlyBrackets": {
+      "type": "boolean",
+      "title": "Color { }",
+      "description": "Rainbow curly braces.",
+      "default": true,
+      "group": "2. Brackets"
+    },
+    "angleBrackets": {
+      "type": "boolean",
+      "title": "Color < >",
+      "description": "Rainbow angle brackets.",
+      "default": true,
+      "group": "2. Brackets"
+    },
+    "angleBracketsMode": {
+      "type": "string",
+      "title": "Angle bracket detection",
+      "description": "'generics' colors only type-parameter lists like Vec<T>; 'all' colors every < and > (also comparisons).",
+      "default": "generics",
+      "enum": [
+        "generics",
+        "all"
+      ],
+      "group": "2. Brackets"
+    },
+    "bracketsSkipFirstLevel": {
+      "type": "boolean",
+      "title": "Skip first-level brackets",
+      "description": "Leave the outermost brackets uncolored (Rainbow Brackets: 'Do not color the first level').",
+      "default": false,
+      "group": "2. Brackets"
+    },
+    "roundBracketsPalette": {
+      "type": "string",
+      "title": "() palette",
+      "description": "Own colors for (), like Rainbow Brackets' per-kind colors. 'inherit' uses the bracket palette.",
+      "default": "inherit",
+      "enum": [
+        "inherit",
+        "classic",
+        "jetbrains",
+        "vscode",
+        "pastel",
+        "vivid",
+        "neon",
+        "ocean",
+        "sunset",
+        "forest",
+        "nord",
+        "dracula",
+        "solarized",
+        "catppuccin",
+        "gruvbox",
+        "indent-rainbow",
+        "light",
+        "soft",
+        "soft-variables",
+        "soft-light",
+        "night",
+        "monochrome",
+        "indent-soft",
+        "generated",
+        "custom",
+        "variables"
+      ],
+      "group": "2. Brackets"
+    },
+    "squareBracketsPalette": {
+      "type": "string",
+      "title": "[] palette",
+      "description": "Own colors for [], like Rainbow Brackets' per-kind colors. 'inherit' uses the bracket palette.",
+      "default": "inherit",
+      "enum": [
+        "inherit",
+        "classic",
+        "jetbrains",
+        "vscode",
+        "pastel",
+        "vivid",
+        "neon",
+        "ocean",
+        "sunset",
+        "forest",
+        "nord",
+        "dracula",
+        "solarized",
+        "catppuccin",
+        "gruvbox",
+        "indent-rainbow",
+        "light",
+        "soft",
+        "soft-variables",
+        "soft-light",
+        "night",
+        "monochrome",
+        "indent-soft",
+        "generated",
+        "custom",
+        "variables"
+      ],
+      "group": "2. Brackets"
+    },
+    "curlyBracketsPalette": {
+      "type": "string",
+      "title": "{} palette",
+      "description": "Own colors for {}, like Rainbow Brackets' per-kind colors. 'inherit' uses the bracket palette.",
+      "default": "inherit",
+      "enum": [
+        "inherit",
+        "classic",
+        "jetbrains",
+        "vscode",
+        "pastel",
+        "vivid",
+        "neon",
+        "ocean",
+        "sunset",
+        "forest",
+        "nord",
+        "dracula",
+        "solarized",
+        "catppuccin",
+        "gruvbox",
+        "indent-rainbow",
+        "light",
+        "soft",
+        "soft-variables",
+        "soft-light",
+        "night",
+        "monochrome",
+        "indent-soft",
+        "generated",
+        "custom",
+        "variables"
+      ],
+      "group": "2. Brackets"
+    },
+    "angleBracketsPalette": {
+      "type": "string",
+      "title": "<> palette",
+      "description": "Own colors for <>, like Rainbow Brackets' per-kind colors. 'inherit' uses the bracket palette.",
+      "default": "inherit",
+      "enum": [
+        "inherit",
+        "classic",
+        "jetbrains",
+        "vscode",
+        "pastel",
+        "vivid",
+        "neon",
+        "ocean",
+        "sunset",
+        "forest",
+        "nord",
+        "dracula",
+        "solarized",
+        "catppuccin",
+        "gruvbox",
+        "indent-rainbow",
+        "light",
+        "soft",
+        "soft-variables",
+        "soft-light",
+        "night",
+        "monochrome",
+        "indent-soft",
+        "generated",
+        "custom",
+        "variables"
+      ],
+      "group": "2. Brackets"
+    },
+    "bracketBackgroundExtensions": {
+      "type": "string",
+      "title": "Bracket background tint in",
+      "description": "File extensions whose brackets also get a depth-colored background, because language servers (rust-analyzer, Pyright, …) recolor bracket text. '*' = every file; empty = text color only.",
+      "default": "*",
+      "group": "2. Brackets"
+    },
+    "fallbackBackgroundOpacity": {
+      "type": "integer",
+      "title": "Fallback bracket background (%)",
+      "description": "Languages the editor has no syntax tree for (e.g. TOML) cannot take text colors; their brackets get a rainbow background of this strength instead. 0 turns it off.",
+      "default": 0,
+      "minimum": 0,
+      "maximum": 100,
+      "group": "2. Brackets"
+    },
+    "bracketBackgroundOpacity": {
+      "type": "integer",
+      "title": "Bracket background opacity (%)",
+      "description": "Tint behind each bracket in its color; 0 = none.",
+      "default": 0,
+      "minimum": 0,
+      "maximum": 100,
+      "group": "2. Brackets"
+    },
+    "bracketTintOpacity": {
+      "type": "integer",
+      "title": "Bracket tint opacity (%)",
+      "description": "Background strength for brackets shown as tints (huge files, Python, files without syntax colors). Presets lower it for eye comfort.",
+      "default": 35,
+      "minimum": 5,
+      "maximum": 100,
+      "group": "2. Brackets"
+    },
+    "highlightUnmatched": {
+      "type": "boolean",
+      "title": "Highlight unmatched brackets",
+      "description": "Brackets without a partner use the unmatched color.",
+      "default": true,
+      "group": "2. Brackets"
+    },
+    "unmatchedColor": {
+      "type": "string",
+      "title": "Unmatched bracket color",
+      "description": "#rrggbb color for unmatched brackets.",
+      "default": "#ff1744",
+      "group": "2. Brackets"
+    },
+    "caretMatch": {
+      "type": "boolean",
+      "title": "Highlight bracket pair at caret",
+      "description": "Highlight the bracket pair at the caret. OpenIDEA's own Editor › Code Editing › Matched brace draws a grey box over it: turn that off to see this one.",
+      "default": true,
+      "group": "3. Caret pair & current block"
+    },
+    "caretMatchStyle": {
+      "type": "string",
+      "title": "Caret pair style",
+      "description": "'tint' puts a bracket-colored background behind the pair (always readable). 'inverse' uses a solid background with contrasting text; the editor repaints that text on the next edit or scroll, not on every caret move.",
+      "default": "tint",
+      "enum": [
+        "inverse",
+        "tint"
+      ],
+      "group": "3. Caret pair & current block"
+    },
+    "caretMatchOpacity": {
+      "type": "integer",
+      "title": "Caret pair tint opacity (%)",
+      "description": "Background strength of the 'tint' style.",
+      "default": 45,
+      "minimum": 5,
+      "maximum": 100,
+      "group": "3. Caret pair & current block"
+    },
+    "caretMatchTextColor": {
+      "type": "string",
+      "title": "Caret pair text color",
+      "description": "'auto' picks black or white for contrast, or a #rrggbb color.",
+      "default": "auto",
+      "group": "3. Caret pair & current block"
+    },
+    "scopeBackground": {
+      "type": "boolean",
+      "title": "Scope background",
+      "description": "Tint the block around the caret (between its innermost bracket pair) with that pair's color, like Rainbow Brackets' scope highlighting.",
+      "default": true,
+      "group": "3. Caret pair & current block"
+    },
+    "scopeStyle": {
+      "type": "string",
+      "title": "Scope highlight style",
+      "description": "How the block around the caret is shown, like Rainbow Brackets' scope options: highlight (tint), border (bar down the block's column plus underlined, tinted brackets), highlight+border, restrain (dim everything outside the block), or none.",
+      "enum": [
+        "highlight",
+        "border",
+        "highlight+border",
+        "restrain",
+        "none"
+      ],
+      "default": "highlight",
+      "group": "3. Caret pair & current block"
+    },
+    "scopeBorderStrength": {
+      "type": "number",
+      "title": "Scope border strength (%)",
+      "default": 70,
+      "minimum": 5,
+      "maximum": 100,
+      "group": "3. Caret pair & current block"
+    },
+    "scopeRestrainStrength": {
+      "type": "number",
+      "title": "Scope restrain strength (%)",
+      "description": "Opacity of the dimming color over text outside the block.",
+      "default": 55,
+      "minimum": 5,
+      "maximum": 100,
+      "group": "3. Caret pair & current block"
+    },
+    "scopeRestrainColor": {
+      "type": "string",
+      "title": "Scope restrain color",
+      "description": "#rrggbb drawn over text outside the block when the style is restrain.",
+      "default": "#7f7f7f",
+      "group": "3. Caret pair & current block"
+    },
+    "scopeOpacity": {
+      "type": "number",
+      "title": "Scope background opacity (%)",
+      "default": 10,
+      "minimum": 1,
+      "maximum": 100,
+      "group": "3. Caret pair & current block"
+    },
+    "indents": {
+      "type": "boolean",
+      "title": "Rainbow indentation",
+      "description": "Tint each indentation level of leading whitespace.",
+      "default": true,
+      "group": "4. Indents"
+    },
+    "indentsPalette": {
+      "type": "string",
+      "title": "Indent palette",
+      "description": "'inherit' uses the main palette; 'indent-rainbow' matches the VS Code extension.",
+      "default": "inherit",
+      "enum": [
+        "inherit",
+        "classic",
+        "jetbrains",
+        "vscode",
+        "pastel",
+        "vivid",
+        "neon",
+        "ocean",
+        "sunset",
+        "forest",
+        "nord",
+        "dracula",
+        "solarized",
+        "catppuccin",
+        "gruvbox",
+        "indent-rainbow",
+        "light",
+        "soft",
+        "soft-variables",
+        "soft-light",
+        "night",
+        "monochrome",
+        "indent-soft",
+        "generated",
+        "custom",
+        "variables"
+      ],
+      "group": "4. Indents"
+    },
+    "indentStyle": {
+      "type": "string",
+      "title": "Indent style",
+      "description": "'line': a thin colored guide per level, like Rainbow Brackets. 'block': fill each level.",
+      "default": "block",
+      "enum": [
+        "line",
+        "block"
+      ],
+      "group": "4. Indents"
+    },
+    "indentWidthAuto": {
+      "type": "boolean",
+      "title": "Detect indent width",
+      "description": "Use each file's own indent unit (2, 4, …); 'Indent width' applies when none is found.",
+      "default": true,
+      "group": "4. Indents"
+    },
+    "indentWidth": {
+      "type": "integer",
+      "title": "Indent width (spaces)",
+      "description": "How many spaces form one indentation level; a tab is always one level.",
+      "default": 4,
+      "minimum": 1,
+      "maximum": 16,
+      "group": "4. Indents"
+    },
+    "indentOpacity": {
+      "type": "integer",
+      "title": "Indent opacity (%)",
+      "description": "Default 70 for 'line', 25 for 'block'.",
+      "default": 25,
+      "minimum": 1,
+      "maximum": 100,
+      "group": "4. Indents"
+    },
+    "indentErrorHighlight": {
+      "type": "boolean",
+      "title": "Highlight broken indentation",
+      "description": "Leading spaces that do not fill a whole level use the error color.",
+      "default": true,
+      "group": "4. Indents"
+    },
+    "indentErrorColor": {
+      "type": "string",
+      "title": "Broken indentation color",
+      "description": "#rrggbb color for partial indentation.",
+      "default": "#ff1744",
+      "group": "4. Indents"
+    },
+    "indentIgnoreLinesStartingWith": {
+      "type": "string",
+      "title": "Ignore lines starting with",
+      "description": "Comma-separated prefixes (after the indent) whose lines get no indent colors, like Indent Rainbow. Default '*' skips doc-comment bodies.",
+      "default": "*",
+      "group": "4. Indents"
+    },
+    "variables": {
+      "type": "boolean",
+      "title": "Rainbow variables",
+      "description": "Give each identifier a stable color from its name. Where a language server colors variables itself (semantic highlighting), its color wins; use 'Variables as background' there.",
+      "default": true,
+      "group": "5. Variables & parameters"
+    },
+    "variablesColorMode": {
+      "type": "string",
+      "title": "Variable color mode",
+      "description": "'distinct': every name in a file gets its own slightly different hue, so parameters and locals in one block are told apart. 'palette': names are hashed into the variable palette.",
+      "default": "distinct",
+      "enum": [
+        "distinct",
+        "palette"
+      ],
+      "group": "5. Variables & parameters"
+    },
+    "variablesPalette": {
+      "type": "string",
+      "title": "Variable palette",
+      "description": "'variables' (default) uses hues distinct from bracket palettes; 'inherit' uses the main palette.",
+      "default": "variables",
+      "enum": [
+        "inherit",
+        "variables",
+        "classic",
+        "jetbrains",
+        "vscode",
+        "pastel",
+        "vivid",
+        "neon",
+        "ocean",
+        "sunset",
+        "forest",
+        "nord",
+        "dracula",
+        "solarized",
+        "catppuccin",
+        "gruvbox",
+        "indent-rainbow",
+        "light",
+        "soft",
+        "soft-variables",
+        "soft-light",
+        "night",
+        "monochrome",
+        "indent-soft",
+        "generated",
+        "custom"
+      ],
+      "group": "5. Variables & parameters"
+    },
+    "variablesColors": {
+      "type": "integer",
+      "title": "Variable color count",
+      "description": "How many palette colors names are spread over (wraps the palette).",
+      "default": 12,
+      "minimum": 1,
+      "maximum": 32,
+      "group": "5. Variables & parameters"
+    },
+    "variablesMinLength": {
+      "type": "integer",
+      "title": "Minimum name length",
+      "description": "Shorter names stay uncolored.",
+      "default": 2,
+      "minimum": 1,
+      "maximum": 32,
+      "group": "5. Variables & parameters"
+    },
+    "variablesSkipKeywords": {
+      "type": "boolean",
+      "title": "Skip keywords",
+      "description": "Leave keywords and primitive type names (let, fn, int, ...) uncolored.",
+      "default": true,
+      "group": "5. Variables & parameters"
+    },
+    "variablesSkipCapitalized": {
+      "type": "boolean",
+      "title": "Skip capitalized names",
+      "description": "Leave type-like names (String, MyClass) uncolored.",
+      "default": true,
+      "group": "5. Variables & parameters"
+    },
+    "variablesSkipCalls": {
+      "type": "boolean",
+      "title": "Skip functions",
+      "description": "Leave names followed by ( or ! (calls, macros) uncolored.",
+      "default": false,
+      "group": "5. Variables & parameters"
+    },
+    "variablesSkipTypes": {
+      "type": "boolean",
+      "title": "Skip type names",
+      "description": "Leave identifiers in type positions (after ':' or '->', before '<' or '::') to the theme, so they never share a variable's color.",
+      "default": true,
+      "group": "5. Variables & parameters"
+    },
+    "variablesBackground": {
+      "type": "boolean",
+      "title": "Variables as background",
+      "description": "Tint the background instead of coloring the text.",
+      "default": false,
+      "group": "5. Variables & parameters"
+    },
+    "tagNames": {
+      "type": "boolean",
+      "title": "Rainbow tag names",
+      "description": "Color HTML/XML tag names by nesting depth with the bracket palette.",
+      "default": true,
+      "group": "6. HTML / XML tags"
+    },
+    "tagNameExtensions": {
+      "type": "string",
+      "title": "Tag name file extensions",
+      "default": "html,htm,xml,xhtml,svg,vue,svelte,jsx,tsx,xaml,axaml,plist",
+      "group": "6. HTML / XML tags"
+    },
+    "tagNameBackgroundOpacity": {
+      "type": "number",
+      "title": "Tag name background opacity (%)",
+      "description": "The editor's HTML/XML highlighting overrides tag-name text colors, so the depth color is also shown as a background tint. 0 turns it off.",
+      "default": 30,
+      "minimum": 0,
+      "maximum": 100,
+      "group": "6. HTML / XML tags"
+    },
+    "skipComments": {
+      "type": "boolean",
+      "title": "Skip comments",
+      "description": "Do not color brackets or names inside comments.",
+      "default": true,
+      "group": "7. Advanced"
+    },
+    "skipStrings": {
+      "type": "boolean",
+      "title": "Skip strings",
+      "description": "Do not color brackets or names inside string and character literals.",
+      "default": true,
+      "group": "7. Advanced"
+    },
+    "maxFileSize": {
+      "type": "integer",
+      "title": "Maximum file size (characters)",
+      "description": "Larger files are left uncolored. Files with millions of lines are scanned once (byte-level, about half a second for 2M lines) and only the lines around the caret get backgrounds.",
+      "default": 50000000,
+      "minimum": 1000,
+      "maximum": 200000000,
+      "group": "7. Advanced"
+    }
+  }
+}

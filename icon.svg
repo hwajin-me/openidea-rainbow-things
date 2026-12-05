@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="bow" x1="0" y1="128" x2="128" y2="128">
+      <stop offset="0%" stop-color="#e06c75"/>
+      <stop offset="20%" stop-color="#e5c07b"/>
+      <stop offset="40%" stop-color="#98c379"/>
+      <stop offset="60%" stop-color="#56b6c2"/>
+      <stop offset="80%" stop-color="#61afef"/>
+      <stop offset="100%" stop-color="#c678dd"/>
+    </linearGradient>
+  </defs>
+  <rect x="8" y="8" width="18" height="112" rx="6" fill="url(#bow)"/>
+  <rect x="34" y="8" width="18" height="112" rx="6" fill="url(#bow)" opacity="0.75"/>
+  <rect x="60" y="8" width="18" height="112" rx="6" fill="url(#bow)" opacity="0.5"/>
+  <rect x="86" y="34" width="18" height="26" rx="6" fill="url(#bow)"/>
+  <rect x="86" y="68" width="18" height="52" rx="6" fill="url(#bow)" opacity="0.5"/>
+</svg>

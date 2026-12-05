@@ -1,0 +1,34 @@
+id = "hwajin.rainbow-things"
+name = "Rainbow Things"
+version = "0.11.8"
+description = "Rainbow indentation guides, bracket colorization and variable highlighting."
+authors = ["hwajin.lee"]
+license = "MIT"
+categories = ["tools"]
+engines.openidea = "^1.20"
+wasm = "dist/plugin.wasm"
+activation = ["on-language:*"]
+
+[capabilities]
+required = ["project.read", "editor.read", "events"]
+
+[[contributes.commands]]
+id = "refresh"
+title = "Rainbow Things: Refresh Current File"
+
+[[contributes.commands]]
+id = "refresh-all"
+title = "Rainbow Things: Refresh All Editors"
+
+[[contributes.commands]]
+id = "palettes"
+title = "Rainbow Things: List Palettes"
+
+# Text colors of brackets and identifiers for every language the editor parses.
+[[contributes.providers]]
+kinds = ["syntax-decorations"]
+languages = ["*"]
+
+[contributes.settings]
+title = "Rainbow Things"
+schema = "settings.schema.json"
