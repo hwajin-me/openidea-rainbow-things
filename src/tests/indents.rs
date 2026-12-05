@@ -94,6 +94,7 @@ fn related_outer_blocks_fade() {
     let (mock, mut plugin) = install_and_activate();
     mock.set_setting("indentsReach", "\"related\"");
     mock.set_setting("indentGuideOpacity", "40");
+    mock.set_setting("indentGuideFade", "true");
     let path = open(&mock, &mut plugin, "a.rs", "fn a() {\n    if x {\n        y();\n    }\n}");
     caret(&mock, &mut plugin, &path, 2, 9);
     let bg = |c: u32| all_styled(&mock, &path).iter()

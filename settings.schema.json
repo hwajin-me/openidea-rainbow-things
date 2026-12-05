@@ -620,7 +620,7 @@
       "type": "boolean",
       "title": "Fade outer blocks",
       "description": "In 'related' mode, each enclosing block is fainter than the one inside it (down to half).",
-      "default": true,
+      "default": false,
       "group": "4. Indents"
     },
     "indentsPalette": {

@@ -325,7 +325,7 @@ impl Settings {
             indent_selected: s_str("indentsReach", "selected") != "all",
             indent_related: s_str("indentsReach", "selected") == "related",
             indent_guide_level_color: s_str("indentGuideColor", "bracket") == "indent",
-            indent_guide_fade: s_bool("indentGuideFade", true),
+            indent_guide_fade: s_bool("indentGuideFade", false),
             indent_guide_opacity: s_num("indentGuideOpacity", 20.0, 1.0, 100.0) as u32,
             indent_palette: pick("indentsPalette"),
             indent_width: s_num("indentWidth", 4.0, 1.0, 16.0) as u32,

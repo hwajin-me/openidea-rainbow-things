@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.12.31
+
+- `indentGuideFade` is off by default: in `related` mode every enclosing block shows at the same strength.
+
 ## 0.12.30
 
 - `indentGuideOpacity` default 14 → 20.
