@@ -12,7 +12,7 @@ Rust WASM plugin (`wasm32-wasip2`) for OpenIDEA: rainbow brackets, indents, vari
 - `src/scanner/`: `mod.rs` holds language rules, bitsets, cursor and lexer; `brackets.rs` scans brackets/arrows/lambdas; `brackets/context.rs` (arrow/anon-function byte checks) and `brackets/lookup.rs` (scope/bracket at caret); `lexer.rs` with `lexer/rules.rs` and `lexer/tests.rs`; `indents.rs`, `words.rs` (including doc parameters) and `tags.rs` scan their respective features. Public crate paths are re-exported by `mod.rs`.
 - `src/render.rs`: styled decorations (static items, caret/scope/indent items).
 - `src/words.rs`: variable coloring (neighbor graph coloring), arrow colors.
-- `src/huge/`: windowed index for files over 4 MB (`mod.rs`), delta-encoded checkpoints (`checkpoints.rs`), tests (`tests.rs`); per-call budget.
+- `src/huge/`: windowed index for files over 4 MB (`mod.rs`), delta-encoded checkpoints (`checkpoints.rs`), intra-line marks and caret byte spans for very long lines (`span.rs`), tests (`tests.rs`); per-call budget.
 - `src/palette.rs`, `src/presets.rs`, `src/preview.rs`: palettes, presets, preview samples.
 - `src/tests/`: shared `helpers.rs` and area files for brackets, lambdas, indents, variables, caret/scope, settings/presets and huge-file/bench tests. `mod.rs` includes area files to retain test names; both benchmarks remain ignored.
 - `settings.schema.json` (main page) and `settings-preview.schema.json` (Preview page), declared as pages in `plugin.toml`.

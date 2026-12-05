@@ -17,10 +17,18 @@ impl RainbowThings {
         if let (Some(state), Some(q)) = (self.files.get_mut(path), ranges.first())
             && let Some(h) = &state.huge {
             let (a, b) = h.built;
+            let first = ranges.iter().map(|r| r.start.line).min().unwrap_or(q.start.line);
             let last = ranges.iter().map(|r| r.end.line).max().unwrap_or(q.end.line);
-            if q.start.line < a || last >= b {
+            // A byte span (very long lines) covers only part of its lines:
+            // rebuilt only once none of the requested lines has it.
+            let rebuild = if h.span.is_some() { last < a || first >= b } else { q.start.line < a || last >= b };
+            if rebuild {
                 let mid = (q.start.line + last) / 2;
-                state.window = window_around(mid);
+                let caret = state.caret_pos.map(|(l, c)| Position::new(l, c)).filter(|p| (first..=last).contains(&p.line));
+                state.window = window_around(caret.map_or(mid, |p| p.line));
+                if let Some(h) = &mut state.huge {
+                    h.focus = caret.is_none().then(|| Position::new(mid, 0));
+                }
                 Self::build_window(&settings, state, path);
             }
         }

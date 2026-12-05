@@ -2,9 +2,9 @@
 
 use std::rc::Rc;
 
-use openidea_plugin::{host, LogLevel, Range, StyledDecoration};
+use openidea_plugin::{host, LogLevel, Position, Range, StyledDecoration};
 
-use crate::huge::{window_around, Huge, HUGE_BYTES, CHECKPOINT_LINES};
+use crate::huge::{span_around, walk, window_around, Huge, CHECKPOINT_LINES, HUGE_BYTES, LONG_WINDOW_BYTES, WINDOW_LINES};
 use crate::palette::{color_for_depth, with_alpha};
 use crate::render::deco;
 use crate::scanner::{self, Bracket, Lang};
@@ -87,6 +87,8 @@ const MAX_COST_PER_BYTE: usize = BRACKET_COST;
 thread_local! {
     /// Document reads by `scan`, for tests.
     pub(crate) static DOC_READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    /// Most bytes one span build scanned (from its anchor), for tests.
+    pub(crate) static SPAN_SCAN_BYTES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 /// Byte classes for `item_estimate`.
@@ -369,21 +371,29 @@ impl RainbowThings {
         let b = (hi + 1).min(n);
         h.built = (a, b);
         let (from, to) = (h.byte(a), h.byte(b));
-        let scanned = scanner::Scanned { text: &h.text, code: std::mem::take(&mut h.code) };
         state.brackets.clear();
         state.arrows.clear();
         state.indents.clear();
         state.words.clear();
         state.doc_words.clear();
         state.backgrounds.clear();
+        h.span = None;
         // Indexed: from the checkpoint just before the window to its end. A
-        // few very long lines (a minified file is one line) can still be too
-        // dense to scan whole; such a window gets no items.
-        let too_dense = ready && to - from > ITEM_BUDGET / MAX_COST_PER_BYTE && item_estimate(&h.text[from..to], settings, h.indent_unit) > ITEM_BUDGET;
-        if !ready || too_dense {
+        // few very long lines (a minified file is one line) can be too dense
+        // or too long to scan whole: only a byte span around the caret is
+        // scanned then.
+        let long = ready
+            && to - from > ITEM_BUDGET / MAX_COST_PER_BYTE
+            && (to - from > LONG_WINDOW_BYTES || item_estimate(&h.text[from..to], settings, h.indent_unit) > ITEM_BUDGET);
+        if long {
+            Self::build_span(settings, state, path);
+            return;
+        }
+        let scanned = scanner::Scanned { text: &h.text, code: std::mem::take(&mut h.code) };
+        if !ready {
             // Indents need no lexing: scan just the window, not everything
             // from the last checkpoint (which can be millions of lines back).
-            if settings.indents && !too_dense {
+            if settings.indents {
                 let window_start = lo.clamp(a, b);
                 let window_from = h.byte(window_start);
                 state.indents = scanner::scan_indents_from(&h.text[window_from..to], h.indent_unit, window_start, &settings.indent_ignore);
@@ -417,6 +427,11 @@ impl RainbowThings {
         }
         state.arrows = arrows;
         h.code = scanned.code;
+        Self::caret_from_brackets(state);
+    }
+
+    /// The caret's bracket pair and scope among the built brackets.
+    fn caret_from_brackets(state: &mut FileState) {
         match state.caret_pos {
             Some((l, c)) => {
                 state.caret = scanner::bracket_at(&state.brackets, l, c);
@@ -429,4 +444,79 @@ impl RainbowThings {
         }
     }
 
+    /// Huge mode, window of very long lines: brackets, words and indents of
+    /// a byte span around the caret (or the focus, or the window's center
+    /// line). The bracket stack comes from the nearest checkpoint or mark,
+    /// so depths match a scan from the top of the file.
+    fn build_span(settings: &Settings, state: &mut FileState, path: &str) {
+        let Some(h) = state.huge.as_mut() else { return };
+        let (lo, hi) = state.window;
+        let last = h.lines().saturating_sub(1);
+        let center = h
+            .focus
+            .or_else(|| state.caret_pos.filter(|(l, _)| (lo..=hi).contains(l)).map(|(l, c)| Position::new(l, c)))
+            .unwrap_or_else(|| Position::new(hi.saturating_sub(WINDOW_LINES).max(lo).min(last), 0));
+        let c = h.byte_at(center);
+        let window_end = h.byte((hi + 1).min(h.lines()));
+        let (s, e) = span_around(&h.text, c, settings.brackets, settings.variables);
+        let e = e.min(window_end.max(c));
+        let (anchor, anchor_pos, open) = h.anchor_before_byte(s);
+        #[cfg(test)]
+        SPAN_SCAN_BYTES.set(SPAN_SCAN_BYTES.get().max(e - anchor));
+        let scanned = scanner::Scanned { text: &h.text, code: std::mem::take(&mut h.code) };
+        let bytes = h.text.as_bytes();
+        let kinds = settings.kinds_for(path);
+        // From the anchor to the span only the open stack is tracked.
+        let (pos_s, open) = if settings.brackets && anchor < s {
+            let run = scanner::scan_brackets_from(&scanned, kinds, anchor..s, anchor_pos, &open, false);
+            (run.end, run.stack)
+        } else {
+            (walk(bytes, anchor, s, anchor_pos), open)
+        };
+        if settings.brackets {
+            let mut run = scanner::scan_brackets_from(&scanned, kinds, s..e, pos_s, &open, true);
+            for br in &mut run.brackets {
+                if br.partner.is_none() && !br.outside && matches!(br.ch, '(' | '[' | '{' | '<') {
+                    br.outside = !h.complete() || !h.unmatched.contains(&(br.range.start.line, br.range.start.character));
+                }
+            }
+            state.brackets = run.brackets;
+            state.arrows = arrow_words(settings, &run.arrows);
+        }
+        if settings.indents {
+            // Indents of the lines starting inside the span.
+            let start = if s == 0 || bytes[s - 1] == b'\n' {
+                Some((s, pos_s.line))
+            } else {
+                bytes[s..e].iter().position(|&b| b == b'\n').map(|i| (s + i + 1, pos_s.line + 1))
+            };
+            if let Some((ls, line)) = start.filter(|(ls, _)| *ls < e) {
+                state.indents = scanner::scan_indents_from(&h.text[ls..e], h.indent_unit, line, &settings.indent_ignore);
+            }
+        }
+        if settings.variables {
+            let mut occ = scanner::words_with_docs(&scanned, s, e, pos_s.line, settings.var_docs);
+            // Columns on the span's first line count from the span start.
+            for w in occ.iter_mut().filter(|w| w.range.start.line == pos_s.line) {
+                w.range.start.character += pos_s.character;
+                w.range.end.character += pos_s.character;
+            }
+            let colored = color_words(settings, path, &occ, &Default::default());
+            Self::store_words(settings, WordSinks { words: &mut state.words, doc_words: &mut state.doc_words, backgrounds: &mut state.backgrounds }, &occ, colored);
+        }
+        // The caret may move over the middle half of the span (to the file's
+        // ends where the span reaches them) before it is rebuilt.
+        let keep_s = s + (c - s) / 2;
+        let keep_e = c + (e - c) / 2;
+        let pos_ks = walk(bytes, s, keep_s, pos_s);
+        let pos_c = walk(bytes, keep_s, c, pos_ks);
+        let pos_ke = walk(bytes, c, keep_e, pos_c);
+        let pos_e = walk(bytes, keep_e, e, pos_ke);
+        let keep_s = if s == 0 { Position::new(0, 0) } else { pos_ks };
+        let keep_e = if e >= bytes.len() { Position::new(u32::MAX, u32::MAX) } else { pos_ke };
+        h.code = scanned.code;
+        h.built = (pos_s.line, pos_e.line + 1);
+        h.span = Some((keep_s, keep_e));
+        Self::caret_from_brackets(state);
+    }
 }

@@ -30,7 +30,7 @@ use std::rc::Rc;
 use openidea_plugin::host;
 use openidea_plugin::syntax_decorations::{SyntaxDecorationRequest, SyntaxDecorations, SyntaxMark};
 use openidea_plugin::{LogLevel, NotificationLevel};
-use openidea_plugin::{Error, Event, EventKind, Invocation, Plugin, Range};
+use openidea_plugin::{Error, Event, EventKind, Invocation, Plugin, Position, Range};
 
 use palette::darken;
 use huge::{window_around, CHECKPOINT_LINES, WINDOW_LINES, INDEX_STEP_BYTES, reset_index_budget};
@@ -124,13 +124,21 @@ impl RainbowThings {
         let Some(state) = self.files.get_mut(path) else { return };
         state.caret_pos = Some((line, col));
         let mut rebuilt = false;
-        if let Some(h) = &state.huge {
+        if let Some(h) = &mut state.huge {
             let (a, b) = h.built;
             let quarter = WINDOW_LINES / 2;
             // Near the end of the file the window cannot grow further, so
             // only rebuild there while indexing is still catching up.
             let below_end = b < h.lines() || h.pending;
-            if line < a + quarter && a > 0 || (line + quarter > b && below_end) {
+            let p = Position::new(line, col);
+            // A moved caret takes over from a scrolled-to focus.
+            let focused = h.focus.take().is_some();
+            let rebuild = match h.span {
+                // A byte span follows the caret along its line.
+                Some((from, to)) => focused || p < from || p > to,
+                None => line < a + quarter && a > 0 || (line + quarter > b && below_end),
+            };
+            if rebuild {
                 state.window = window_around(line);
                 Self::build_window(&settings, state, path);
                 rebuilt = true;

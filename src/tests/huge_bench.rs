@@ -237,3 +237,160 @@ fn profile_full_rescan_loop() {
         plugin.handle_events(&[Event::FileOpened(path.clone())], &mock.invocation());
     }
 }
+
+/// Depth and character of every bracket in a full scan of `slice`, by column.
+fn slice_depths(slice: &str, path: &str) -> HashMap<u32, (char, usize)> {
+    let scanned = scanner::scan(slice, &Lang::for_path(path), Skip::default());
+    scanner::scan_brackets_in(&scanned, Kinds::default()).iter().map(|b| (b.range.start.character, (b.ch, b.depth))).collect()
+}
+
+/// Most bytes one span build may scan: up to a mark, then the span.
+const SPAN_SCAN_LIMIT: usize = crate::huge::MARK_BYTES + (256 << 10) + 64;
+
+/// A single-line ASCII file built as `prefix + unit * k + suffix`: checks
+/// that the span around `col` is colored with the depths of a full scan of
+/// a small slice (`prefix` plus a few units; every unit is balanced).
+fn check_span(plugin: &RainbowThings, path: &str, text: &str, prefix: &str, unit: &str, col: u32) {
+    let st = &plugin.files[path];
+    let h = st.huge.as_ref().expect("windowed");
+    assert!(!h.pending && h.span.is_some(), "a byte span is built");
+    let near = st.brackets.iter().filter(|b| b.range.start.character.abs_diff(col) < 512).count();
+    assert!(near > 20, "brackets around the caret: {near}");
+    assert!(st.brackets.len() + st.words.len() < crate::MAX_ITEMS, "{} brackets, {} words", st.brackets.len(), st.words.len());
+    let full = slice_depths(&format!("{prefix}{}", unit.repeat(3)), path);
+    let (p, u) = (prefix.len() as u32, unit.len() as u32);
+    for b in &st.brackets {
+        let at = b.range.start.character;
+        assert_eq!(b.range.start.line, 0);
+        assert_eq!(text.as_bytes()[at as usize] as char, b.ch, "bracket position {at}");
+        if at >= p && (at as usize) < text.len() - 16 {
+            assert_eq!((b.ch, b.depth), full[&(p + u + (at - p) % u)], "depth at {at}");
+        }
+        assert!(b.partner.is_some() || b.outside, "matched at {at}");
+    }
+}
+
+#[test]
+fn minified_single_line_is_colored_around_the_caret() {
+    let (mock, mut plugin) = install_and_activate();
+    let prefix = "(function(){var o={a:[";
+    let unit = "fn1(xs[1],{key:(yy)}),gg({zz:[aa,(bb)]}),";
+    let mut text = String::from(prefix);
+    while text.len() < 5_000_000 {
+        text.push_str(unit);
+    }
+    text.push_str("]}})();");
+    assert!(text.len() > HUGE_BYTES && !text.contains('\n'));
+    let (path, peak) = measure_peak(|| open(&mock, &mut plugin, "min.js", &text));
+    assert!(peak < crate::state::ITEM_BUDGET / 2, "open peak {} MiB", peak >> 20);
+    let col = 2_500_000;
+    crate::state::SPAN_SCAN_BYTES.set(0);
+    let ((), peak) = measure_peak(|| caret(&mock, &mut plugin, &path, 0, col));
+    eprintln!("minified: caret peak {} KiB, span scan {} KiB", peak >> 10, crate::state::SPAN_SCAN_BYTES.get() >> 10);
+    assert!(peak < 8 << 20, "caret move peak {} KiB", peak >> 10);
+    assert!(crate::state::SPAN_SCAN_BYTES.get() <= SPAN_SCAN_LIMIT, "scanned {}", crate::state::SPAN_SCAN_BYTES.get());
+    check_span(&plugin, &path, &text, prefix, unit, col);
+    assert!(plugin.files[&path].scope.is_some(), "the caret's scope is found");
+    // Marks for the visible line color brackets and words around the
+    // caret, words at their real columns.
+    let line = Range { start: Position::new(0, 0), end: Position::new(1, 0) };
+    let m = plugin.marks(&path, 1, &[line]);
+    assert!(m.len() < crate::MAX_ITEMS);
+    assert!(m.iter().filter(|m| m.range.start.character.abs_diff(col) < 512).count() > 20, "marks around the caret");
+    let ident = |b: u8| b.is_ascii_alphanumeric() || b == b'_';
+    let words = &plugin.files[&path].words;
+    assert!(words.len() > 100);
+    for w in words {
+        let (a, b) = (w.0.start.character as usize, w.0.end.character as usize);
+        assert!(text.as_bytes()[a..b].iter().all(|&c| ident(c)) && !ident(text.as_bytes()[a - 1]), "word at {a}");
+    }
+    // Small moves keep the span; moving along the line moves it.
+    let built = plugin.files[&path].huge.as_ref().unwrap().span;
+    caret(&mock, &mut plugin, &path, 0, col + 10);
+    assert_eq!(plugin.files[&path].huge.as_ref().unwrap().span, built, "a small move keeps the span");
+    let far = 4_200_007;
+    caret(&mock, &mut plugin, &path, 0, far);
+    check_span(&plugin, &path, &text, prefix, unit, far);
+    assert!(!plugin.files[&path].brackets.iter().any(|b| b.range.start.character.abs_diff(col) < 512), "the old span is gone");
+    assert!(all_styled(&mock, &path).len() < crate::MAX_ITEMS);
+    // At the end of the line the closers match the prefix's openers.
+    caret(&mock, &mut plugin, &path, 0, text.len() as u32 - 1);
+    let tail: Vec<(char, usize)> = plugin.files[&path].brackets.iter().rev().take(6).map(|b| (b.ch, b.depth)).collect();
+    assert_eq!(tail, [(')', 0), ('(', 0), (')', 0), ('}', 1), ('}', 2), (']', 3)]);
+}
+
+#[test]
+fn dense_single_line_below_the_size_limit_is_colored_around_the_caret() {
+    let (mock, mut plugin) = install_and_activate();
+    let unit = "((((([[[[[{{{{{}}}}}]]]]])))))";
+    let text = unit.repeat(3_000_000 / unit.len());
+    assert!(text.len() < HUGE_BYTES);
+    let (path, peak) = measure_peak(|| open(&mock, &mut plugin, "dense.rs", &text));
+    eprintln!("dense: open peak {} MiB", peak >> 20);
+    assert!(peak < crate::state::ITEM_BUDGET / 2, "peak {} MiB", peak >> 20);
+    let col = 1_500_013;
+    crate::state::SPAN_SCAN_BYTES.set(0);
+    let ((), peak) = measure_peak(|| caret(&mock, &mut plugin, &path, 0, col));
+    eprintln!("dense: caret peak {} KiB, span scan {} KiB", peak >> 10, crate::state::SPAN_SCAN_BYTES.get() >> 10);
+    assert!(peak < 8 << 20, "caret move peak {} KiB", peak >> 10);
+    assert!(crate::state::SPAN_SCAN_BYTES.get() <= SPAN_SCAN_LIMIT);
+    check_span(&plugin, &path, &text, "", unit, col);
+    assert!(plugin.files[&path].caret.is_some(), "the caret's bracket pair is found");
+    let line = Range { start: Position::new(0, 0), end: Position::new(1, 0) };
+    let m = plugin.marks(&path, 1, &[line]);
+    assert!(m.iter().any(|m| m.range.start.character == col), "the caret's bracket is colored");
+    assert!(all_styled(&mock, &path).len() < crate::MAX_ITEMS);
+}
+
+#[test]
+fn single_line_past_the_call_budget_is_spanned_after_indexing() {
+    let (mock, mut plugin) = install_and_activate();
+    let prefix = "[{";
+    let unit = "a(b,[c]),";
+    let mut text = String::from(prefix);
+    while text.len() < MAX_INDEX_BYTES_PER_CALL + 5_000_000 {
+        text.push_str(unit);
+    }
+    text.push_str("}]");
+    let path = open(&mock, &mut plugin, "big.js", &text);
+    let col = text.len() as u32 - 1_000_000;
+    for _ in 0..4 {
+        caret(&mock, &mut plugin, &path, 0, col);
+    }
+    let h = plugin.files[&path].huge.as_ref().unwrap();
+    assert!(h.complete());
+    // Marks every 64 KiB inside the line (and where a call's budget ended),
+    // each with the two outer brackets open.
+    let every = (text.len() - 1) / crate::huge::MARK_BYTES;
+    assert!((every..every + 3).contains(&h.marks.len()), "{} marks", h.marks.len());
+    assert!(h.marks.iter().all(|m| (2..=4).contains(&m.stack.len())));
+    check_span(&plugin, &path, &text, prefix, unit, col);
+}
+
+#[test]
+fn long_lines_span_follows_the_caret_and_scrolled_ranges() {
+    let (mock, mut plugin) = install_and_activate();
+    let line = format!("{{{}}}\n", "a(b,[c]),".repeat(200_000 / 9));
+    let text = line.repeat(25);
+    assert!(text.len() > HUGE_BYTES);
+    let path = open(&mock, &mut plugin, "lines.js", &text);
+    let near = |plugin: &RainbowThings, l: u32, c: u32| {
+        plugin.files[&path].brackets.iter().filter(|b| b.range.start.line == l && b.range.start.character.abs_diff(c) < 512).count()
+    };
+    caret(&mock, &mut plugin, &path, 10, 100_000);
+    assert!(plugin.files[&path].huge.as_ref().unwrap().span.is_some());
+    assert!(near(&plugin, 10, 100_000) > 20);
+    // Every line is `{ ... }`: depth 1 inside it.
+    assert!(plugin.files[&path].brackets.iter().all(|b| b.depth >= 1 || matches!(b.ch, '{' | '}')));
+    // A scrolled-to range without the caret gets a span at its middle line.
+    let far = Range { start: Position::new(20, 0), end: Position::new(23, 0) };
+    let m = plugin.marks(&path, 1, &[far]);
+    assert!(m.iter().any(|m| m.range.start.line == 21), "the scrolled-to lines are colored");
+    let st = &plugin.files[&path];
+    let open21 = st.brackets.iter().find(|b| b.range.start == Position::new(21, 0)).expect("line 21 opens");
+    assert_eq!((open21.ch, open21.depth), ('{', 0));
+    assert!(st.brackets.iter().filter(|b| b.range.start.line == 20).all(|b| b.depth >= 1 || b.ch == '}'));
+    // The caret's next move brings the span back to it.
+    caret(&mock, &mut plugin, &path, 10, 100_002);
+    assert!(near(&plugin, 10, 100_000) > 20);
+}

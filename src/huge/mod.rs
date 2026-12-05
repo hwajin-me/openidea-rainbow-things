@@ -25,6 +25,8 @@ const LINE_STRIDE: u32 = 16;
 mod checkpoints;
 pub(crate) use checkpoints::Checkpoints;
 use checkpoints::KEY_EVERY;
+mod span;
+pub(crate) use span::{span_around, walk, Mark, LONG_WINDOW_BYTES, MARK_BYTES};
 
 /// The `WINDOW_LINES`-wide line window centered on `line`.
 pub(crate) fn window_around(line: u32) -> (u32, u32) {
@@ -77,6 +79,14 @@ pub(crate) struct Huge {
     pub(crate) built: (u32, u32),
     /// The window was built before indexing reached it (indents only).
     pub(crate) pending: bool,
+    /// Bracket stacks inside checkpoint segments longer than `MARK_BYTES`
+    /// (very long lines), every `MARK_BYTES` bytes, sorted by offset.
+    pub(crate) marks: Vec<Mark>,
+    /// Set when the window is a byte span: the caret may move inside these
+    /// positions without the span being rebuilt.
+    pub(crate) span: Option<(openidea_plugin::Position, openidea_plugin::Position)>,
+    /// Where a span is centered instead of the caret (a scrolled-to range).
+    pub(crate) focus: Option<openidea_plugin::Position>,
 }
 
 #[cfg(test)]
@@ -152,6 +162,9 @@ impl Huge {
             indent_unit,
             built: (1, 0),
             pending: false,
+            marks: Vec::new(),
+            span: None,
+            focus: None,
         }
     }
 
@@ -208,6 +221,8 @@ impl Huge {
         }
         h.unmatched.retain(|p| p.0 < start_line);
         h.late = old.late.into_iter().filter(|(seg, _)| (*seg as usize) < k).collect();
+        h.marks = old.marks;
+        h.marks.retain(|m| (m.at as usize) < at);
         h
     }
 
@@ -265,6 +280,16 @@ impl Huge {
             let next = (start + CHECKPOINT_LINES).min(self.lines());
             let checkpoint_end = self.byte(next);
             let mut to = checkpoint_end.min(cap);
+            // A segment of very long lines is indexed `MARK_BYTES` at a time,
+            // each piece leaving a mark, so a window can start inside a line.
+            let seg_start = self.byte(start);
+            let long = checkpoint_end - seg_start > MARK_BYTES;
+            if long {
+                let mut mark = seg_start + ((self.indexed - seg_start) / MARK_BYTES + 1) * MARK_BYTES;
+                // Forward to a char boundary: rounding down could stall here.
+                while mark < self.text.len() && !self.text.is_char_boundary(mark) { mark += 1; }
+                to = to.min(mark);
+            }
             while !self.text.is_char_boundary(to) { to -= 1; }
             if to == self.indexed { break; }
             if self.checkpoint_stack.is_none() {
@@ -297,6 +322,9 @@ impl Huge {
             }
             self.position = run.end;
             self.indexed = to;
+            if long && to < checkpoint_end {
+                self.marks.push(Mark { at: to as u32, pos: run.end, stack: self.stack.as_slice().into() });
+            }
             if to == checkpoint_end {
                 self.checkpoints.push(self.checkpoint_stack.take().unwrap());
                 self.snapshots.push(self.pending_snapshot.take());
