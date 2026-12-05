@@ -1,0 +1,49 @@
+{
+  "properties": {
+    "tagNameExtensions": {
+      "type": "string",
+      "title": "Tag name file extensions",
+      "default": "html,htm,xml,xhtml,svg,vue,svelte,jsx,tsx,xaml,axaml,plist",
+      "group": "1. HTML / XML tags"
+    },
+    "tagNameBackgroundOpacity": {
+      "type": "number",
+      "title": "Tag name background opacity %",
+      "description": "Tag names are shown as a background tint (the editor recolors their text).",
+      "default": 15,
+      "minimum": 0,
+      "maximum": 100,
+      "group": "1. HTML / XML tags"
+    },
+    "skipComments": {
+      "type": "boolean",
+      "title": "Skip comments",
+      "description": "Do not color brackets or names inside comments.",
+      "default": true,
+      "group": "2. Limits"
+    },
+    "skipStrings": {
+      "type": "boolean",
+      "title": "Skip strings",
+      "description": "Do not color brackets or names inside string and character literals.",
+      "default": true,
+      "group": "2. Limits"
+    },
+    "maxFileSize": {
+      "type": "integer",
+      "title": "Maximum file size (characters)",
+      "description": "Larger files are left uncolored.",
+      "default": 50000000,
+      "minimum": 1000,
+      "maximum": 200000000,
+      "group": "2. Limits"
+    },
+    "disabledExtensions": {
+      "type": "string",
+      "title": "Disabled file extensions",
+      "description": "Comma-separated extensions or languages where nothing is colored.",
+      "default": "",
+      "group": "2. Limits"
+    }
+  }
+}

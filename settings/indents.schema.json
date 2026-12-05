@@ -1,0 +1,120 @@
+{
+  "properties": {
+    "indentGuideOpacity": {
+      "type": "number",
+      "title": "Caret block strength %",
+      "description": "Strength of the caret's block color.",
+      "default": 20,
+      "minimum": 1,
+      "maximum": 100,
+      "group": "1. Caret blocks"
+    },
+    "indentGuideColor": {
+      "type": "string",
+      "title": "Caret block color",
+      "description": "bracket: the block's bracket color · indent: the level's indent color.",
+      "default": "bracket",
+      "enum": [
+        "bracket",
+        "indent"
+      ],
+      "group": "1. Caret blocks"
+    },
+    "indentBaseTint": {
+      "type": "boolean",
+      "title": "Rainbow on every indent",
+      "description": "Keep a faint rainbow on every indent; caret blocks are stronger.",
+      "default": true,
+      "group": "1. Caret blocks"
+    },
+    "indentGuideFade": {
+      "type": "boolean",
+      "title": "Fade outer blocks",
+      "description": "In related mode, outer blocks are fainter.",
+      "default": false,
+      "group": "1. Caret blocks"
+    },
+    "indentStyle": {
+      "type": "string",
+      "title": "Indent style",
+      "description": "'line'.",
+      "default": "block",
+      "enum": [
+        "line",
+        "block"
+      ],
+      "group": "2. Look"
+    },
+    "indentOpacity": {
+      "type": "integer",
+      "title": "Indent rainbow opacity",
+      "description": "Opacity (%) of indent tints or guides.",
+      "default": 0,
+      "minimum": 0,
+      "maximum": 100,
+      "group": "2. Look"
+    },
+    "indentHighlightCurrent": {
+      "type": "boolean",
+      "title": "Highlight the caret's indent block",
+      "description": "Draw a guide line for the caret's indent level, through blank lines.",
+      "default": true,
+      "group": "2. Look"
+    },
+    "indentCurrentOpacity": {
+      "type": "number",
+      "title": "Current indent block opacity %",
+      "default": 0,
+      "minimum": 0,
+      "maximum": 100,
+      "group": "2. Look",
+      "description": "Opacity (%) of the caret's indent guide."
+    },
+    "indentWidthAuto": {
+      "type": "boolean",
+      "title": "Detect indent width",
+      "description": "Use each file's own indent unit (2, 4, …).",
+      "default": true,
+      "group": "3. Width"
+    },
+    "indentWidth": {
+      "type": "integer",
+      "title": "Indent width (spaces)",
+      "description": "How many spaces form one indentation level.",
+      "default": 4,
+      "minimum": 1,
+      "maximum": 16,
+      "group": "3. Width"
+    },
+    "indentIgnoreLinesStartingWith": {
+      "type": "string",
+      "title": "Ignore lines starting with",
+      "description": "Comma-separated prefixes; those lines get no indent color.",
+      "default": "*",
+      "group": "3. Width"
+    },
+    "indentErrorHighlight": {
+      "type": "boolean",
+      "title": "Highlight broken indentation",
+      "description": "Leading spaces that do not fill a whole level use the error color.",
+      "default": true,
+      "group": "4. Broken indentation"
+    },
+    "indentErrorColor": {
+      "type": "string",
+      "title": "Broken indentation color",
+      "description": "#rrggbb color for partial indentation.",
+      "default": "#ff1744",
+      "group": "4. Broken indentation"
+    },
+    "indentErrorOpacity": {
+      "type": "integer",
+      "title": "Wrong-indent opacity",
+      "description": "Opacity (%) of wrong-indent highlights.",
+      "default": 0,
+      "minimum": 0,
+      "maximum": 100,
+      "group": "4. Broken indentation"
+    }
+  }
+}

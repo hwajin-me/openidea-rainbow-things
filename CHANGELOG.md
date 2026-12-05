@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.12.33
+
+- Settings split into seven pages (Overview, Colors, Brackets, Caret & scope, Indents, Variables, Tags & advanced) with short groups, short titles and one-line descriptions; the main switches are on Overview.
+
 ## 0.12.32
 
 - The rainbow no longer appears only around the caret: with `selected`/`related`, every indentation keeps its faint rainbow tint and the caret's blocks are drawn stronger on top. New `indentBaseTint` (on); turn it off for caret-only color.

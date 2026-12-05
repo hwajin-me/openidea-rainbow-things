@@ -25,7 +25,7 @@ jobs:
           v="${GITHUB_REF_NAME#v}"
           d="hwajin.rainbow-things-$v"
           mkdir -p "$d/dist"
-          cp plugin.toml settings.schema.json settings-preview.schema.json README.md "$d/"
+          cp -R plugin.toml settings settings-preview.schema.json README.md "$d/"
           cp target/wasm32-wasip2/release/openidea_plugin_hwajin_rainbow_things.wasm "$d/dist/plugin.wasm"
           tar czf "$d.tar.gz" "$d"
       - name: Publish

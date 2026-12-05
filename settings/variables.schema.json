@@ -1,0 +1,128 @@
+{
+  "properties": {
+    "variablesColorMode": {
+      "type": "string",
+      "title": "Variable color mode",
+      "description": "'distinct'.",
+      "default": "distinct",
+      "enum": [
+        "distinct",
+        "palette"
+      ],
+      "group": "1. Coloring"
+    },
+    "variablesColors": {
+      "type": "integer",
+      "title": "Variable color count",
+      "description": "How many palette colors names are spread over (wraps the palette).",
+      "default": 12,
+      "minimum": 1,
+      "maximum": 64,
+      "group": "1. Coloring"
+    },
+    "variablesNeighborDistinct": {
+      "type": "boolean",
+      "title": "Different colors for nearby variables",
+      "description": "Names used close together never share a color.",
+      "default": true,
+      "group": "1. Coloring"
+    },
+    "variablesNeighborLines": {
+      "type": "number",
+      "title": "Nearby distance (lines)",
+      "description": "Names within this many lines of each other count as neighbors (0 = same line only).",
+      "default": 3,
+      "minimum": 0,
+      "maximum": 50,
+      "group": "1. Coloring"
+    },
+    "variablesBackgroundMode": {
+      "type": "string",
+      "title": "Variable backgrounds",
+      "description": "none.",
+      "enum": [
+        "none",
+        "selected",
+        "all"
+      ],
+      "default": "none",
+      "group": "1. Coloring"
+    },
+    "variablesBackground": {
+      "type": "boolean",
+      "title": "Variables as background (old)",
+      "description": "Replaced by Variable backgrounds.",
+      "default": false,
+      "group": "1. Coloring"
+    },
+    "variablesMinLength": {
+      "type": "integer",
+      "title": "Minimum name length",
+      "description": "Shorter names stay uncolored.",
+      "default": 2,
+      "minimum": 1,
+      "maximum": 32,
+      "group": "2. Skip"
+    },
+    "variablesSkipKeywords": {
+      "type": "boolean",
+      "title": "Skip keywords",
+      "description": "Leave keywords and primitive type names (let, fn, int, ...) uncolored.",
+      "default": true,
+      "group": "2. Skip"
+    },
+    "variablesSkipCapitalized": {
+      "type": "boolean",
+      "title": "Skip capitalized names",
+      "description": "Leave type-like names (String, MyClass) uncolored.",
+      "default": true,
+      "group": "2. Skip"
+    },
+    "variablesSkipCalls": {
+      "type": "boolean",
+      "title": "Skip functions",
+      "description": "Leave names followed by ( or ! (calls, macros) uncolored.",
+      "default": true,
+      "group": "2. Skip"
+    },
+    "variablesSkipTypes": {
+      "type": "boolean",
+      "title": "Skip type names",
+      "description": "Leave type names to the theme.",
+      "default": true,
+      "group": "2. Skip"
+    },
+    "variablesDocParams": {
+      "type": "boolean",
+      "title": "Color parameters in doc comments",
+      "description": "Color @param names in doc comments like the variable.",
+      "default": true,
+      "group": "3. Doc comments"
+    },
+    "variablesDocTint": {
+      "type": "integer",
+      "title": "Doc parameter tint",
+      "description": "Background opacity (%) behind parameter names in doc comments.",
+      "default": 45,
+      "minimum": 0,
+      "maximum": 100,
+      "group": "3. Doc comments"
+    },
+    "variablesAvoidColors": {
+      "type": "string",
+      "title": "Colors variables avoid",
+      "description": "Comma-separated theme colors (keywords, functions, strings, numbers).",
+      "default": "#cf8e6d, #56a8f5, #6aab73, #2aacb8",
+      "group": "4. Avoid colors"
+    },
+    "variablesAvoidHue": {
+      "type": "integer",
+      "title": "Minimum hue distance from avoided colors",
+      "description": "Degrees on the color wheel.",
+      "default": 22,
+      "minimum": 0,
+      "maximum": 60,
+      "group": "4. Avoid colors"
+    }
+  }
+}

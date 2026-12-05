@@ -16,10 +16,10 @@ Rust WASM plugin (`wasm32-wasip2`) for OpenIDEA: rainbow brackets, indents, vari
 - `src/huge/`: windowed index for files over 4 MB (`mod.rs`), delta-encoded checkpoints (`checkpoints.rs`), intra-line marks and caret byte spans for very long lines (`span.rs`), tests (`tests.rs`); per-call budget.
 - `src/palette.rs`, `src/presets.rs`, `src/preview.rs`: palettes, presets, preview samples.
 - `src/tests/`: shared `helpers.rs` and area files for brackets, lambdas, indents, variables, caret/scope, settings/presets and huge-file/bench tests. `mod.rs` includes area files to retain test names; both benchmarks remain ignored.
-- `settings.schema.json` (main page) and `settings-preview.schema.json` (Preview page), declared as pages in `plugin.toml`.
+- `settings/*.schema.json` (one page per feature: overview, colors, brackets, caret, indents, variables, advanced) and `settings-preview.schema.json` (Preview page), declared as pages in `plugin.toml`.
 
 ## Rules
-- Every setting read in code must exist in `settings.schema.json` with the same default.
+- Every setting read in code must exist in one `settings/*.schema.json` page with the same default.
 - Host limits: 5e9 fuel per call, 256 MiB memory, `on-schedule` minimum 60 s. Never do whole-file work per event for huge files; respect `INDEX_BUDGET`.
 - `contributes.settings` takes either `schema` or `pages`, never both: a bad manifest stops the plugin from loading.
 - Do not call the tasks API from event handlers (it hangs the plugin).

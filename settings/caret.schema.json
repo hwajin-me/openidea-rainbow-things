@@ -1,0 +1,147 @@
+{
+  "properties": {
+    "caretMatchStyle": {
+      "type": "string",
+      "title": "Caret pair style",
+      "description": "'tint' puts a bracket-colored background behind the pair (always readable).",
+      "default": "tint",
+      "enum": [
+        "inverse",
+        "tint"
+      ],
+      "group": "1. Bracket pair"
+    },
+    "caretMatchOpacity": {
+      "type": "integer",
+      "title": "Caret pair tint opacity %",
+      "description": "Background strength of the 'tint' style.",
+      "default": 45,
+      "minimum": 5,
+      "maximum": 100,
+      "group": "1. Bracket pair"
+    },
+    "caretMatchTextColor": {
+      "type": "string",
+      "title": "Caret pair text color",
+      "description": "'auto' picks black or white for contrast, or a #rrggbb color.",
+      "default": "auto",
+      "group": "1. Bracket pair"
+    },
+    "scopeBackground": {
+      "type": "boolean",
+      "title": "Scope background",
+      "description": "Tint the block around the caret with its bracket color.",
+      "default": true,
+      "group": "2. Scope"
+    },
+    "scopeStyle": {
+      "type": "string",
+      "title": "Scope highlight style",
+      "description": "How the block around the caret is shown, like Rainbow Brackets' scope options.",
+      "enum": [
+        "highlight",
+        "border",
+        "highlight+border",
+        "restrain",
+        "none"
+      ],
+      "default": "highlight",
+      "group": "2. Scope"
+    },
+    "scopeOpacity": {
+      "type": "number",
+      "title": "Scope background opacity %",
+      "default": 6,
+      "minimum": 1,
+      "maximum": 100,
+      "group": "2. Scope"
+    },
+    "scopeBorderStrength": {
+      "type": "number",
+      "title": "Scope border strength %",
+      "default": 70,
+      "minimum": 5,
+      "maximum": 100,
+      "group": "2. Scope"
+    },
+    "scopeBorderOuter": {
+      "type": "boolean",
+      "title": "Border lines for enclosing scopes",
+      "description": "With the border style, also draw fainter lines for up to four enclosing scopes.",
+      "default": true,
+      "group": "2. Scope"
+    },
+    "scopeBorderOuterStrength": {
+      "type": "number",
+      "title": "Enclosing border line strength %",
+      "default": 15,
+      "minimum": 5,
+      "maximum": 100,
+      "group": "2. Scope"
+    },
+    "scopeRestrainStrength": {
+      "type": "number",
+      "title": "Scope restrain strength %",
+      "description": "Opacity of the dimming color over text outside the block.",
+      "default": 55,
+      "minimum": 5,
+      "maximum": 100,
+      "group": "2. Scope"
+    },
+    "scopeRestrainColor": {
+      "type": "string",
+      "title": "Scope restrain color",
+      "description": "#rrggbb drawn over text outside the block when the style is restrain.",
+      "default": "#7f7f7f",
+      "group": "2. Scope"
+    },
+    "blockFill": {
+      "type": "string",
+      "title": "Block fill",
+      "description": "Tint the inside of { } blocks with the block's depth color.",
+      "enum": [
+        "none",
+        "current",
+        "all"
+      ],
+      "default": "none",
+      "group": "3. Blocks"
+    },
+    "blockFillOpacity": {
+      "type": "integer",
+      "title": "Block fill opacity %",
+      "default": 6,
+      "minimum": 1,
+      "maximum": 20,
+      "group": "3. Blocks",
+      "description": "Kept faint (max 20%)."
+    },
+    "blockBorder": {
+      "type": "string",
+      "title": "Block border",
+      "description": "Border lines on { } blocks in the block's depth color.",
+      "enum": [
+        "none",
+        "current",
+        "all"
+      ],
+      "default": "none",
+      "group": "3. Blocks"
+    },
+    "blockBorderOpacity": {
+      "type": "integer",
+      "title": "Block border opacity %",
+      "default": 35,
+      "minimum": 5,
+      "maximum": 100,
+      "group": "3. Blocks"
+    },
+    "blockSkipTopLevel": {
+      "type": "boolean",
+      "title": "Skip top-level blocks",
+      "description": "No fill or border for top-level blocks.",
+      "default": false,
+      "group": "3. Blocks"
+    }
+  }
+}

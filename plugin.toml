@@ -1,6 +1,6 @@
 id = "hwajin.rainbow-things"
 name = "Rainbow Things"
-version = "0.12.32"
+version = "0.12.33"
 description = "Rainbow indentation guides, bracket colorization and variable highlighting."
 authors = ["hwajin.lee"]
 license = "MIT"
@@ -51,9 +51,39 @@ languages = ["*"]
 title = "Rainbow Things"
 
 [[contributes.settings.pages]]
-id = "general"
-title = "Colors, Brackets, Indents & Variables"
-schema = "settings.schema.json"
+id = "overview"
+title = "Overview"
+schema = "settings/overview.schema.json"
+
+[[contributes.settings.pages]]
+id = "colors"
+title = "Colors"
+schema = "settings/colors.schema.json"
+
+[[contributes.settings.pages]]
+id = "brackets"
+title = "Brackets"
+schema = "settings/brackets.schema.json"
+
+[[contributes.settings.pages]]
+id = "caret"
+title = "Caret & scope"
+schema = "settings/caret.schema.json"
+
+[[contributes.settings.pages]]
+id = "indents"
+title = "Indents"
+schema = "settings/indents.schema.json"
+
+[[contributes.settings.pages]]
+id = "variables"
+title = "Variables"
+schema = "settings/variables.schema.json"
+
+[[contributes.settings.pages]]
+id = "advanced"
+title = "Tags & advanced"
+schema = "settings/advanced.schema.json"
 
 [[contributes.settings.pages]]
 id = "preview"

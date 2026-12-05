@@ -1,0 +1,126 @@
+{
+  "properties": {
+    "roundBrackets": {
+      "type": "boolean",
+      "title": "Color ( )",
+      "description": "Rainbow round brackets.",
+      "default": true,
+      "group": "1. Kinds"
+    },
+    "squareBrackets": {
+      "type": "boolean",
+      "title": "Color [ ]",
+      "description": "Rainbow square brackets.",
+      "default": true,
+      "group": "1. Kinds"
+    },
+    "curlyBrackets": {
+      "type": "boolean",
+      "title": "Color { }",
+      "description": "Rainbow curly braces.",
+      "default": true,
+      "group": "1. Kinds"
+    },
+    "angleBrackets": {
+      "type": "boolean",
+      "title": "Color < >",
+      "description": "Rainbow angle brackets.",
+      "default": true,
+      "group": "1. Kinds"
+    },
+    "angleBracketsMode": {
+      "type": "string",
+      "title": "Angle bracket detection",
+      "description": "'generics' colors only type-parameter lists like Vec<T>.",
+      "default": "generics",
+      "enum": [
+        "generics",
+        "all"
+      ],
+      "group": "1. Kinds"
+    },
+    "bracketDepthPerKind": {
+      "type": "boolean",
+      "title": "Count depth per bracket kind",
+      "description": "Like Rainbow Brackets.",
+      "default": true,
+      "group": "1. Kinds"
+    },
+    "bracketsSkipFirstLevel": {
+      "type": "boolean",
+      "title": "Skip first-level brackets",
+      "description": "Leave the outermost brackets uncolored (Rainbow Brackets.",
+      "default": false,
+      "group": "1. Kinds"
+    },
+    "arrows": {
+      "type": "boolean",
+      "title": "Rainbow arrows",
+      "description": "Color =>, -> and match arms by nesting depth.",
+      "default": true,
+      "group": "2. Arrows & lambdas"
+    },
+    "arrowTokens": {
+      "type": "string",
+      "title": "Arrow tokens",
+      "description": "auto picks by language.",
+      "default": "auto",
+      "group": "2. Arrows & lambdas"
+    },
+    "anonymousFunctions": {
+      "type": "boolean",
+      "title": "Rainbow anonymous functions",
+      "description": "Color anonymous function keywords and closure pipes at their depth.",
+      "default": true,
+      "group": "2. Arrows & lambdas"
+    },
+    "bracketTintOpacity": {
+      "type": "integer",
+      "title": "Bracket tint opacity %",
+      "description": "Bracket tint where text colors are unavailable (huge files, Python).",
+      "default": 35,
+      "minimum": 5,
+      "maximum": 100,
+      "group": "3. Backgrounds"
+    },
+    "bracketBackgroundOpacity": {
+      "type": "integer",
+      "title": "Bracket background opacity %",
+      "description": "Tint behind each bracket in its color.",
+      "default": 0,
+      "minimum": 0,
+      "maximum": 100,
+      "group": "3. Backgrounds"
+    },
+    "bracketBackgroundExtensions": {
+      "type": "string",
+      "title": "Bracket background tint in",
+      "description": "Extensions whose brackets also get a tint (language servers recolor bracket text).",
+      "default": "*",
+      "group": "3. Backgrounds"
+    },
+    "fallbackBackgroundOpacity": {
+      "type": "integer",
+      "title": "Fallback bracket background %",
+      "description": "Languages the editor has no syntax tree for (e.g.",
+      "default": 0,
+      "minimum": 0,
+      "maximum": 100,
+      "group": "3. Backgrounds"
+    },
+    "highlightUnmatched": {
+      "type": "boolean",
+      "title": "Highlight unmatched brackets",
+      "description": "Brackets without a partner use the unmatched color.",
+      "default": true,
+      "group": "4. Unmatched"
+    },
+    "unmatchedColor": {
+      "type": "string",
+      "title": "Unmatched bracket color",
+      "description": "#rrggbb color for unmatched brackets.",
+      "default": "#ff1744",
+      "group": "4. Unmatched"
+    }
+  }
+}

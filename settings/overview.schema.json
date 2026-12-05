@@ -1,0 +1,114 @@
+{
+  "properties": {
+    "preset": {
+      "type": "string",
+      "title": "Preset",
+      "description": "Starting point for every setting below.",
+      "default": "reference",
+      "enum": [
+        "none",
+        "reference",
+        "comfort",
+        "comfort-light",
+        "night",
+        "minimal",
+        "focus",
+        "intellij",
+        "ocean",
+        "forest",
+        "nord",
+        "dracula",
+        "catppuccin",
+        "gruvbox",
+        "solarized-light",
+        "colorblind",
+        "vivid"
+      ],
+      "group": "1. Style"
+    },
+    "palette": {
+      "type": "string",
+      "title": "Color palette",
+      "description": "Main palette.",
+      "default": "jetbrains",
+      "enum": [
+        "classic",
+        "jetbrains",
+        "rainbow-brackets",
+        "rainbow-brackets-light",
+        "vscode",
+        "pastel",
+        "vivid",
+        "neon",
+        "ocean",
+        "sunset",
+        "forest",
+        "nord",
+        "dracula",
+        "solarized",
+        "catppuccin",
+        "gruvbox",
+        "indent-rainbow",
+        "light",
+        "soft",
+        "soft-variables",
+        "soft-light",
+        "night",
+        "okabe-ito",
+        "monochrome",
+        "indent-soft",
+        "generated",
+        "custom",
+        "variables"
+      ],
+      "group": "1. Style"
+    },
+    "brackets": {
+      "type": "boolean",
+      "title": "Rainbow brackets",
+      "description": "Color (), [], {} and <> by nesting depth, in every language the editor parses.",
+      "default": true,
+      "group": "2. Features"
+    },
+    "indents": {
+      "type": "boolean",
+      "title": "Rainbow indentation",
+      "description": "Tint each indentation level of leading whitespace.",
+      "default": true,
+      "group": "2. Features"
+    },
+    "indentsReach": {
+      "type": "string",
+      "title": "Indent highlight",
+      "description": "selected: the caret's block · related: every block around the caret · all: every line equally.",
+      "default": "selected",
+      "enum": [
+        "selected",
+        "related",
+        "all"
+      ],
+      "group": "2. Features"
+    },
+    "variables": {
+      "type": "boolean",
+      "title": "Rainbow variables",
+      "description": "Give each identifier a stable color from its name.",
+      "default": true,
+      "group": "2. Features"
+    },
+    "caretMatch": {
+      "type": "boolean",
+      "title": "Highlight bracket pair at caret",
+      "description": "Highlight the bracket pair at the caret.",
+      "default": true,
+      "group": "2. Features"
+    },
+    "tagNames": {
+      "type": "boolean",
+      "title": "Rainbow tag names",
+      "description": "Color HTML/XML tag names by nesting depth with the bracket palette.",
+      "default": true,
+      "group": "2. Features"
+    }
+  }
+}
