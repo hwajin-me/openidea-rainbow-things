@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.12.21
+
+- Lexer fixes found by a tree-sitter differential run over real repos (JS/TS/TSX/Ruby/Rust/C/Go/Java/Python):
+  - `\` line continuation before CRLF; lone `\r` ends `//` comments; shebang lines are comments;
+  - regex literals up to 64 KiB (minified JS) with a linear per-call scan; `>` before `/` (JSX text) is not a regex;
+  - Ruby regex/percent literals (`%w[]`, `%r{}`), heredocs (`<<~SQL`, `<<-'EOS'`), multi-line `"` strings, backtick commands;
+  - regex keywords must be whole words (`a_of / 2` divides); shell `$(( x << N ))` is not a heredoc; Ruby `'` stays single-line.
+  - Code mode does one table lookup per byte (lexing ~25% faster).
+- One document read per edit instead of two (the scan records the document's version).
+- Item-dense files below 4 MB (almost all brackets, tiny words or 1-column indents) use the windowed mode: peak memory 241 MiB → 15 MiB on a 3 MB bracket file.
+
 ## 0.12.20
 
 - Fix: a file that grows past `maxFileSize` no longer crashes the plugin through a stale scope.

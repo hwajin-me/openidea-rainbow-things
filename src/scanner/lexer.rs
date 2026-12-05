@@ -372,7 +372,9 @@ impl Lexer {
         let triple = lang.has(TRIPLE_QUOTES) && ch != b'`' && starts_with_three(bytes, i, ch);
         self.mode = Mode::Quote(Quote {
             delimiter: ch,
-            multiline: triple || ch == b'`' || (lang.multiline_strings && (ch == b'"' || lang.has(RUBY_LITERALS))),
+            multiline: triple || ch == b'`' || // Ruby `'` stays single-line: a stray apostrophe (`=begin` prose,
+            // `$'`) would otherwise hide the rest of the file.
+            (lang.multiline_strings && (ch == b'"' || (lang.has(RUBY_LITERALS) && ch != b'\''))),
             escaped: false,
             raw: ch == b'`' && lang.has(RAW_BACKTICKS),
             triple,

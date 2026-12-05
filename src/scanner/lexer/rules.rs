@@ -157,7 +157,9 @@ pub(super) fn regex_can_start(bytes: &[u8], i: usize, ruby: bool, scan: &mut Sla
             while k > 0 && bytes[k - 1].is_ascii_alphabetic() {
                 k -= 1;
             }
-            let keyword = matches!(
+            // A whole word only: `a_in`, `x.of`, `$if` are operands.
+            let whole = k == 0 || !(word_byte(bytes[k - 1]) || matches!(bytes[k - 1], b'$' | b'.'));
+            let keyword = whole && matches!(
                 &bytes[k..end],
                 b"return" | b"typeof" | b"case" | b"in" | b"of" | b"void" | b"yield"
                     | b"when" | b"if" | b"unless" | b"elsif" | b"and" | b"or" | b"not" | b"while" | b"until"
@@ -197,11 +199,13 @@ pub(super) fn heredoc_at(bytes: &[u8], i: usize, shell: bool) -> Option<Heredoc>
     let mut k = i + 2;
     let indented = matches!(bytes.get(k), Some(b'~' | b'-'));
     k += usize::from(indented);
+    let spaced_from = k;
     if shell {
         while bytes.get(k) == Some(&b' ') {
             k += 1;
         }
     }
+    let spaced = k > spaced_from;
     let quote = bytes.get(k).copied().filter(|b| matches!(b, b'\'' | b'"'));
     k += usize::from(quote.is_some());
     let start = k;
@@ -216,7 +220,7 @@ pub(super) fn heredoc_at(bytes: &[u8], i: usize, shell: bool) -> Option<Heredoc>
     // like one (uppercase), and a bare Ruby `<<B` must follow a space.
     let upper = tag[0].is_ascii_uppercase() || tag[0] == b'_';
     let after_space = i > 0 && matches!(bytes[i - 1], b' ' | b'\t' | b'(' | b',' | b'=');
-    if quote.is_none() && if shell { !upper || (i > 0 && word_byte(bytes[i - 1])) } else { !indented && !(upper && after_space) } {
+    if quote.is_none() && if shell { !upper || spaced || (i > 0 && word_byte(bytes[i - 1])) } else { !indented && !(upper && after_space) } {
         return None;
     }
     let mut h = Heredoc { tag: [0; MAX_HEREDOC_TAG], len: tag.len() as u8, indented };

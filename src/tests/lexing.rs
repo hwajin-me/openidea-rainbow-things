@@ -249,3 +249,16 @@ fn tree_sitter_differential() {
     }
     std::fs::write(report, out).unwrap();
 }
+
+#[test]
+fn review_lexer_regressions() {
+    let code = |path: &str, src: &str, needle: &str| {
+        let s = crate::scanner::scan(src, &crate::scanner::Lang::for_path(path), crate::scanner::Skip::default());
+        let at = src.find(needle).unwrap();
+        s.code.get(at)
+    };
+    assert!(code("a.rb", "=begin\nit's (a\n=end\nf(1)\nx = 'y'\ng(2)\n", "f(1)"), "stray Ruby apostrophe");
+    assert!(code("a.sh", "echo $(( x << N ))\nf(6)\n", "f(6)"), "shell shift is not a heredoc");
+    assert!(code("a.js", "x = a_of / 2 / 3; f(5)\n", "2 /"), "a_of is not a keyword");
+    assert!(!code("a.sh", "cat <<EOF\nf(7)\nEOF\n", "f(7)"), "real heredoc still hidden");
+}

@@ -139,15 +139,15 @@ pub(crate) fn item_estimate(text: &str, settings: &Settings, unit: u32) -> usize
         }
     }
     levels += spaces.div_ceil(unit) + tabs;
-    let mut total = lines * LINE_COST;
+    let mut total = lines.saturating_mul(LINE_COST);
     if settings.brackets {
-        total += brackets * BRACKET_COST;
+        total = total.saturating_add(brackets.saturating_mul(BRACKET_COST));
     }
     if settings.variables {
-        total += starts * WORD_COST;
+        total = total.saturating_add(starts.saturating_mul(WORD_COST));
     }
     if settings.indents {
-        total += levels * INDENT_COST;
+        total = total.saturating_add(levels.saturating_mul(INDENT_COST));
     }
     total
 }
