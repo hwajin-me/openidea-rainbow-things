@@ -213,8 +213,11 @@ fn real_file_marks() {
     let Ok(file) = std::env::var("RAINBOW_FILE") else { return };
     let text = std::fs::read_to_string(&file).unwrap();
     let (mock, mut plugin) = install_and_activate();
+    let t = std::time::Instant::now();
     let path = open(&mock, &mut plugin, "real.rs", &text);
+    let opened = t.elapsed();
     let m = marks(&mut plugin, &path, 0);
+    println!("{} bytes: open+scan+render {opened:?}, marks {:?}", text.len(), t.elapsed() - opened);
     let names: Vec<_> = m.iter().filter(|x| x.range.start.line >= 20 && x.range.start.line <= 30).map(|x| (x.range.start.line, x.range.start.character, dark(x).to_string())).collect();
     println!("marks {} ; lines 20-30: {:?}", m.len(), names);
 }

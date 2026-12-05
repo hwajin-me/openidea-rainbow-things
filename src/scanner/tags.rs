@@ -55,7 +55,10 @@ pub(crate) fn scan_tags(text: &str) -> Vec<TagName> {
         }
         let name: String = chars[start..end].iter().collect::<String>().to_ascii_lowercase();
         let mut k = end;
-        while k < chars.len() && chars[k] != '>' {
+        // A tag ends within a few KB; bounding the search keeps text with
+        // many stray `<` linear.
+        let limit = (end + 4096).min(chars.len());
+        while k < limit && chars[k] != '>' {
             k += 1;
         }
         let self_closing = k > 0 && chars.get(k - 1) == Some(&'/');

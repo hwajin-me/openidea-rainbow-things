@@ -23,7 +23,7 @@ impl RainbowThings {
     pub(crate) fn publish(&mut self, path: &str) {
         let settings = self.current_settings();
         let Some(state) = self.files.get(path) else { return };
-        let ext = path.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
+        let ext = crate::settings::file_ext(path);
         // Huge files get no syntax marks (the host turns code insight off),
         // so their brackets are always shown as tints.
         let forced = settings.bg_extensions.iter().any(|e| e == "*" || *e == ext)

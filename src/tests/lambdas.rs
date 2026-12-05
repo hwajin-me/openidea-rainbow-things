@@ -82,3 +82,9 @@ fn javascript_gets_arrows_and_anonymous_functions() {
     let (arrows, _) = arrows_and_brackets("a.js", "const f = (a) => a + 1;\nsetTimeout(function () { f(1); }, 0);\n");
     assert_eq!(arrows.len(), 2, "{arrows:?}");
 }
+
+#[test]
+fn pipe_inside_a_comment_does_not_close_a_closure() {
+    let (arrows, _) = arrows_and_brackets("a.rs", "let f = |x // c |\n 1;\nlet g = |a| a;\n");
+    assert!(arrows.contains(&(2, 8)) && arrows.contains(&(2, 10)), "later closure still colored: {arrows:?}");
+}

@@ -157,9 +157,10 @@ impl RainbowThings {
         state.indents = Vec::new();
         let old_huge = state.huge.take();
         state.lines = if text.len() > HUGE_BYTES { Vec::new() } else { text.split('\n').map(line_metrics).collect() };
-        let ext = path.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
+        let ext = crate::settings::file_ext(path);
         if text.len() > settings.max_file_chars || settings.disabled_ext.contains(&ext) {
             state.caret = None;
+            state.scope = None;
             return true;
         }
         if text.len() > 1_000_000 {

@@ -6,6 +6,12 @@ use crate::palette::{self, color_for_depth, is_hex, resolve};
 use crate::{presets, scanner};
 use crate::scanner::{Bracket, Kinds, Skip};
 
+/// Lower-case extension of the file name in `path` (empty without one).
+pub(crate) fn file_ext(path: &str) -> String {
+    let file = path.rsplit('/').next().unwrap_or(path);
+    file.rsplit_once('.').map_or(String::new(), |(_, e)| e.to_ascii_lowercase())
+}
+
 mod languages;
 mod read;
 use languages::*;
@@ -339,7 +345,7 @@ impl Settings {
     /// Whether a bracket gets any color (first level may be left plain).
     /// Bracket kinds plus the lambda syntax of the file's language.
     pub(crate) fn kinds_for(&self, path: &str) -> Kinds {
-        let ext = path.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
+        let ext = crate::settings::file_ext(path);
         let mut k = self.kinds;
         if self.arrows_auto {
             let (fat, thin) = match ext.as_str() {

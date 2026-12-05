@@ -214,7 +214,7 @@ pub(crate) fn scan_brackets_from(s: &Scanned, kinds: Kinds, span: std::ops::Rang
                 // Parameters may span lines; they never contain `;`, `{` or `}`.
                 let limit = (i + 1 + 2000).min(bytes.len());
                 let stop = bytes[i + 1..limit].iter().position(|&b| matches!(b, b';' | b'{' | b'}')).map_or(limit, |n| i + 1 + n);
-                if let Some(n) = bytes[i + 1..stop].iter().position(|&b| b == b'|') {
+                if let Some(n) = (i + 1..stop).position(|j| bytes[j] == b'|' && s.code.get(j)) {
                     arrows.push((Range { start: p, end: Position::new(p.line, p.character + 1) }, stack.len()));
                     pipe_close = Some((i + 1 + n, stack.len()));
                 }

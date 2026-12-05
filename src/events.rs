@@ -50,6 +50,9 @@ impl RainbowThings {
                 }
             }
         }
+        // Open editors, fetched at most once per batch (a checkout can bring
+        // thousands of changes for unopened files).
+        let mut open: Option<Vec<String>> = None;
         for event in events {
             match event {
                 Event::FileOpened(path) => {
@@ -70,7 +73,11 @@ impl RainbowThings {
                     let path = Self::resolve(change.project.as_deref(), &change.path);
                     // Only open editors: a background change (checkout,
                     // refactoring) must not leave state for unopened files.
-                    if self.files.contains_key(&path) || Self::is_open(&path) {
+                    let is_open = |open: &mut Option<Vec<String>>| {
+                        open.get_or_insert_with(|| host::open_editors().map(|e| e.into_iter().map(|e| e.path).collect()).unwrap_or_default())
+                            .contains(&path)
+                    };
+                    if self.files.contains_key(&path) || is_open(&mut open) {
                         self.render(&path);
                     }
                 }

@@ -8,6 +8,9 @@ use rules::*;
 mod tests;
 
 
+/// Nesting cap for string interpolations: lexer snapshots clone the stack.
+const MAX_INTERPOLATION_DEPTH: usize = 64;
+
 /// Where the lexer is: in code, or inside a comment or literal.
 #[derive(Default, Clone, Copy)]
 enum Mode {
@@ -54,7 +57,8 @@ pub(crate) struct Lexer {
     /// Remaining delimiter bytes, possibly crossing the byte limit.
     tail: usize,
     tail_skip: bool,
-    /// Open string interpolations, innermost last.
+    /// Open string interpolations, innermost last (at most
+    /// `MAX_INTERPOLATION_DEPTH`; deeper `${` stays string text).
     interpolations: Vec<Interpolation>,
 }
 
@@ -201,7 +205,7 @@ impl Lexer {
             q.escaped = false;
         } else if ch == b'\\' && !q.raw {
             q.escaped = true;
-        } else if lang.interpolation.is_some_and(|(delimiter, sigil)| delimiter == q.delimiter && ch == sigil && bytes.get(i + 1) == Some(&b'{')) {
+        } else if self.interpolations.len() < MAX_INTERPOLATION_DEPTH && lang.interpolation.is_some_and(|(delimiter, sigil)| delimiter == q.delimiter && ch == sigil && bytes.get(i + 1) == Some(&b'{')) {
             // `${` / `#{`: the sigil stays string, the braces and what is
             // between them are code.
             self.interpolations.push(Interpolation { string: q, braces: 0 });

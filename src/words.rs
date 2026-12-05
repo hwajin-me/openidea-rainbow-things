@@ -13,7 +13,7 @@ pub(crate) fn color_words(
     all: &[scanner::WordOccurrence],
     tag_starts: &std::collections::HashSet<(u32, u32)>,
 ) -> Vec<(Range, Rc<String>)> {
-    let ext = path.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
+    let ext = crate::settings::file_ext(path);
     // Name-only filters are decided once per distinct name.
     let mut ids: HashMap<&str, Option<u32>, FastHash> = HashMap::default();
     let mut names: Vec<&str> = Vec::new();

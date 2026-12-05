@@ -104,7 +104,7 @@ impl RainbowThings {
             else if !marked && (settings.fallback_opacity > 0 || forced) {
                 if forced { settings.forced_tint } else { settings.fallback_opacity }
             } else { 0 };
-        if settings.brackets {
+        if settings.brackets && opacity > 0 {
             let from = window.map_or(0, |(lo, _)| state.brackets.partition_point(|b| b.range.start.line < lo));
             for b in &state.brackets[from..] {
                 if window.is_some_and(|(_, hi)| b.range.start.line > hi) {
@@ -114,9 +114,7 @@ impl RainbowThings {
                     continue;
                 }
                 if items.len() >= MAX_ITEMS - 16 { return items; }
-                if opacity > 0 {
-                    items.push(cached_tint(&mut colors, b.range, settings.bracket_color_ref(b), opacity, true));
-                }
+                items.push(cached_tint(&mut colors, b.range, settings.bracket_color_ref(b), opacity, true));
             }
         }
         let lo = window.map_or(0, |(lo, _)| lo);
@@ -234,11 +232,10 @@ impl RainbowThings {
             return items;
         }
         if settings.scope
-            && let Some(o) = state.scope {
-            let b = &state.brackets[o];
-            if let Some(p) = b.partner {
+            && let Some(o) = state.scope
+            && let Some(b) = state.brackets.get(o)
+            && let Some(close) = b.partner.and_then(|p| state.brackets.get(p)) {
                 let color = settings.bracket_color(b);
-                let close = &state.brackets[p];
                 let range = Range { start: b.range.end, end: close.range.start };
                 if settings.scope_fill && range.start != range.end {
                     items.push(deco(range, None, Some(with_alpha(&color, settings.scope_opacity))));
@@ -276,7 +273,6 @@ impl RainbowThings {
                     }
                 }
             }
-        }
         if let Some(c) = state.caret.filter(|_| settings.match_caret) {
             Self::pair_items(settings, state, c, &mut items);
         }

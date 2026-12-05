@@ -71,3 +71,16 @@ fn settings_change_keeps_the_caret() {
     plugin.handle_events(&[Event::Other { kind: "settings-changed".into(), data: String::new() }], &mock.invocation());
     assert_eq!(plugin.files[&path].caret_pos, Some((1, 3)));
 }
+
+#[test]
+fn file_growing_past_the_size_limit_drops_its_scope() {
+    let (mock, mut plugin) = install_and_activate();
+    mock.set_setting("maxFileSize", "1000");
+    plugin.reload_settings();
+    let path = open(&mock, &mut plugin, "s.rs", "fn a() { let x = (1); }\n");
+    caret(&mock, &mut plugin, &path, 0, 19);
+    let big = format!("fn a() {{ let x = (1); }}\n{}", "// pad\n".repeat(300));
+    mock.open_editor(&path, "rust", &big, &[]);
+    plugin.handle_events(&[Event::FileOpened(path.clone())], &mock.invocation());
+    caret(&mock, &mut plugin, &path, 0, 19);
+}

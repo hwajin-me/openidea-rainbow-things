@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.12.20
+
+- Fix: a file that grows past `maxFileSize` no longer crashes the plugin through a stale scope.
+- Fix: the current-indent guide follows the caret when bracket matching is off.
+- Fix: a `|` inside a comment or string no longer leaves a Rust closure open (later closures were uncolored).
+- Memory: huge-file reindex after a settings/language change frees the old text first; unmatched brackets (200k) and string-interpolation depth (64) are capped; tag search stops after 4 KB.
+- Perf: open editors are fetched once per event batch; bracket background pass skipped at zero opacity.
+- Extensions are taken from the file name only (`/a.d/README` has none).
+
 ## 0.12.19
 
 - Refactor: publishing and syntax marks moved out of `lib.rs`; brackets, lexer and settings split into focused submodules. No behavior change.

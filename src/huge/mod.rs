@@ -13,6 +13,10 @@ pub(crate) const CHECKPOINT_LINES: u32 = 256;
 /// Deepest bracket nesting a huge-file index tracks.
 pub(crate) const MAX_OPEN_DEPTH: usize = 128;
 /// Lines on each side of the caret in that window.
+/// Unmatched brackets remembered for a huge file; past this, more strays
+/// simply keep their depth color (bounds memory on pathological input).
+pub(crate) const MAX_UNMATCHED: usize = 200_000;
+
 pub(crate) const WINDOW_LINES: u32 = 600;
 
 /// Lines between stored line offsets.
@@ -156,6 +160,7 @@ impl Huge {
     /// from there instead of from the top of the file.
     pub(crate) fn reuse(old: Box<Huge>, text: String, path: &str, settings: &Settings) -> Huge {
         if old.fingerprint != settings.fingerprint || old.lang != Lang::for_path(path) {
+            drop(old);
             return Huge::new(text, path, settings);
         }
         let (a, b) = (old.text.as_bytes(), text.as_bytes());
@@ -276,7 +281,8 @@ impl Huge {
             if !settings.brackets { kinds.round = false; kinds.square = false; kinds.curly = false; kinds.angle = false; }
             let run = scanner::scan_brackets_from(&scanned, kinds, self.indexed..to, self.position, &self.stack, false);
             self.code = scanned.code;
-            self.unmatched.extend(run.unmatched);
+            let room = MAX_UNMATCHED.saturating_sub(self.unmatched.len());
+            self.unmatched.extend(run.unmatched.into_iter().take(room));
             self.stack = run.stack;
             // Unclosed openers would otherwise grow every later checkpoint
             // (quadratic memory): the outermost overflow stays unmatched.
@@ -284,8 +290,9 @@ impl Huge {
                 let extra = self.stack.len() - MAX_OPEN_DEPTH;
                 let seg = self.checkpoints.len() as u32;
                 for o in self.stack.drain(..extra) {
-                    self.unmatched.insert((o.line, o.col));
-                    self.late.push((seg, (o.line, o.col)));
+                    if self.unmatched.len() < MAX_UNMATCHED && self.unmatched.insert((o.line, o.col)) {
+                        self.late.push((seg, (o.line, o.col)));
+                    }
                 }
             }
             self.position = run.end;
@@ -298,8 +305,9 @@ impl Huge {
         INDEX_BUDGET.with(|b| b.set(b.get().saturating_sub(self.indexed - begin)));
         if self.complete() {
             for o in &self.stack {
-                self.unmatched.insert((o.line, o.col));
-                self.late.push((u32::MAX, (o.line, o.col)));
+                if self.unmatched.len() < MAX_UNMATCHED && self.unmatched.insert((o.line, o.col)) {
+                    self.late.push((u32::MAX, (o.line, o.col)));
+                }
             }
             return true;
         }

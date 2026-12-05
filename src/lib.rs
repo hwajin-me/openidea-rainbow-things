@@ -111,7 +111,8 @@ impl RainbowThings {
     fn caret_moved(&mut self, path: &str, line: u32, col: u32) {
         let settings = self.current_settings();
         let huge = self.files.get(path).is_some_and(|s| s.huge.is_some());
-        if !huge && (!settings.brackets || !(settings.match_caret || settings.scope)) {
+        let indent_follows = settings.indents && settings.indent_current > 0;
+        if !huge && !indent_follows && (!settings.brackets || !(settings.match_caret || settings.scope)) {
             return;
         }
         if !self.files.contains_key(path) {
@@ -168,11 +169,6 @@ impl RainbowThings {
         for path in &paths {
             self.render(path);
         }
-    }
-
-    /// Whether an editor shows `path` (false when the host cannot tell).
-    fn is_open(path: &str) -> bool {
-        host::open_editors().is_ok_and(|eds| eds.iter().any(|e| e.path == path))
     }
 
     /// Drop everything kept for a closed file.
