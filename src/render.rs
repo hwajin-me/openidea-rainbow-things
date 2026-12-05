@@ -1,0 +1,302 @@
+//! Styled decorations for static content, indentation and caret scopes.
+
+use openidea_plugin::{DecorationColors, Range, StyledDecoration};
+
+use crate::palette::{self, color_for_depth, contrast_text, with_alpha};
+use crate::{scanner, FileState, RainbowThings, MAX_ITEMS};
+use crate::huge::WINDOW_LINES;
+use crate::settings::Settings;
+
+/// Construct one styled foreground/background decoration.
+pub(crate) fn deco(range: Range, fg: Option<String>, bg: Option<String>) -> StyledDecoration {
+    StyledDecoration {
+        range,
+        style: String::new(),
+        hover: None,
+        after: None,
+        markdown_hover: None,
+        colors: Some(DecorationColors { foreground: fg, background: bg }),
+    }
+}
+
+/// A cheap fingerprint of decoration items (no string formatting).
+pub(crate) fn digest(items: &[StyledDecoration]) -> u64 {
+    let mut h = 0xcbf29ce484222325u64 ^ items.len() as u64;
+    let mut mix = |v: u64| {
+        h ^= v;
+        h = h.wrapping_mul(0x100000001b3);
+    };
+    for i in items {
+        mix(((i.range.start.line as u64) << 32) | i.range.start.character as u64);
+        mix(((i.range.end.line as u64) << 32) | i.range.end.character as u64);
+        if let Some(c) = &i.colors {
+            mix(c.background.as_deref().map_or(0, palette::hash));
+            mix(c.foreground.as_deref().map_or(1, palette::hash));
+        }
+        mix(i.style.len() as u64);
+    }
+    h
+}
+
+/// Above this many background items only a window of lines is published.
+const WINDOW_THRESHOLD: usize = 3_000;
+
+impl RainbowThings {
+    /// Static background items: everything that does not follow the caret.
+    pub(crate) fn styled_items(settings: &Settings, state: &FileState, marked: bool, forced: bool) -> Vec<StyledDecoration> {
+        let bracket_items = settings.brackets
+            && (settings.bracket_bg_opacity > 0 || (!marked && (settings.fallback_opacity > 0 || forced)));
+        let total = state.backgrounds.len()
+            + state.indents.len()
+            + if bracket_items { state.brackets.len() + state.arrows.len() } else { 0 }
+            + if forced { state.words.len() } else { 0 };
+        // Large files: the editor slows down with tens of thousands of
+        // backgrounds, so only lines around the caret get them. The window
+        // is applied before any item is built or cloned.
+        let window = (total > WINDOW_THRESHOLD).then_some(state.window);
+        let mut items = Self::all_static(settings, state, marked, forced, window);
+        items.truncate(MAX_ITEMS - 16);
+        items
+    }
+
+    fn all_static(
+        settings: &Settings,
+        state: &FileState,
+        marked: bool,
+        forced: bool,
+        window: Option<(u32, u32)>,
+    ) -> Vec<StyledDecoration> {
+        let inside = |r: &Range| window.map_or(true, |(lo, hi)| r.end.line >= lo && r.start.line <= hi);
+        let mut items = Vec::new();
+        if settings.brackets {
+            let from = window.map_or(0, |(lo, _)| state.brackets.partition_point(|b| b.range.start.line < lo));
+            for b in &state.brackets[from..] {
+                if window.is_some_and(|(_, hi)| b.range.start.line > hi) {
+                    break;
+                }
+                if !inside(&b.range) || !settings.colored(b) {
+                    continue;
+                }
+                let color = settings.bracket_color(b);
+                if let Some(item) = Self::bracket_tint(settings, b.range, &color, marked, forced) {
+                    items.push(item);
+                }
+            }
+        }
+        let lo = window.map_or(0, |(lo, _)| lo);
+        let hi = window.map_or(u32::MAX, |(_, hi)| hi);
+        if settings.brackets {
+            // Arrows follow the brackets' look.
+            let from = state.arrows.partition_point(|(r, _)| r.start.line < lo);
+            for (r, c) in state.arrows[from..].iter().take_while(|(r, _)| r.start.line <= hi) {
+                if let Some(item) = Self::bracket_tint(settings, *r, c, marked, forced) {
+                    items.push(item);
+                }
+            }
+        }
+        if forced {
+            // Where the editor's own highlighting paints over plugin text
+            // colors, variables are also sent as styled text colors.
+            let from = state.words.partition_point(|(r, _)| r.start.line < lo);
+            for (r, c) in state.words[from..].iter().take_while(|(r, _)| r.start.line <= hi).take(MAX_ITEMS / 2) {
+                // A faint tint too: the host drops text-only colors there.
+                items.push(deco(*r, Some(c.to_string()), Some(with_alpha(c, settings.forced_tint / 2))));
+            }
+        }
+        let from = window.map_or(0, |(lo, _)| state.indents.partition_point(|b| b.range.start.line < lo));
+        for b in &state.indents[from..] {
+            if window.is_some_and(|(_, hi)| b.range.start.line > hi) {
+                break;
+            }
+            items.push(Self::indent_item(settings, b));
+        }
+        items.extend(state.backgrounds.iter().filter(|i| inside(&i.range)).cloned());
+        items
+    }
+
+    /// Brackets and arrows share the same background tint rules.
+    fn bracket_tint(settings: &Settings, range: Range, color: &str, marked: bool, forced: bool) -> Option<StyledDecoration> {
+        let opacity = if settings.bracket_bg_opacity > 0 {
+            settings.bracket_bg_opacity
+        } else if !marked && (settings.fallback_opacity > 0 || forced) {
+            if forced { settings.forced_tint } else { settings.fallback_opacity }
+        } else {
+            return None;
+        };
+        Some(deco(range, Some(color.to_string()), Some(with_alpha(color, opacity))))
+    }
+
+    pub(crate) fn indent_item(settings: &Settings, b: &scanner::IndentBlock) -> StyledDecoration {
+        let bg = match (&settings.indent_error, b.partial) {
+            (Some(err), true) => with_alpha(err, settings.indent_opacity.max(40)),
+            _ => with_alpha(color_for_depth(&settings.indent_palette, settings.colors, b.level), settings.indent_opacity),
+        };
+        let mut range = b.range;
+        if settings.indent_line && !b.partial {
+            range.end = openidea_plugin::Position::new(range.start.line, range.start.character + 1);
+        }
+        deco(range, None, Some(bg))
+    }
+
+    /// A border around the scope: the pair gets a strong tint, a bar runs down
+    /// the scope's column on every inner line, and both bracket lines are
+    /// underlined (decorations have no box style).
+    fn border_items(
+        _settings: &Settings,
+        state: &FileState,
+        open: &scanner::Bracket,
+        close: &scanner::Bracket,
+        color: &str,
+        strength: u32,
+        underline: bool,
+        items: &mut Vec<StyledDecoration>,
+    ) {
+        let strong = with_alpha(color, strength);
+        for b in [open, close].into_iter().filter(|_| underline) {
+            let mut item = deco(b.range, None, Some(strong.clone()));
+            item.style = "underline".into();
+            items.push(item);
+        }
+        let (top, bottom) = (open.range.start.line, close.range.start.line);
+        if bottom <= top + 1 {
+            return;
+        }
+        let close_lead = state.line_info(bottom).map_or(0, |l| l.0);
+        let col = close_lead.min(open.range.start.character);
+        // Only the lines around the caret: a scope can span the whole file.
+        let (lo, hi) = state.caret_pos.map_or((top, bottom), |(l, _)| (l.saturating_sub(WINDOW_LINES), l + WINDOW_LINES));
+        for line in (top + 1).max(lo)..bottom.min(hi) {
+            let Some((lead, blank, _)) = state.line_info(line) else { break };
+            if blank || lead <= col {
+                continue;
+            }
+            let start = openidea_plugin::Position::new(line, col);
+            let end = openidea_plugin::Position::new(line, col + 1);
+            items.push(deco(Range { start, end }, None, Some(strong.clone())));
+        }
+    }
+
+    /// Items that follow the caret: its bracket pair and the scope around it.
+    pub(crate) fn caret_items(settings: &Settings, state: &FileState) -> Vec<StyledDecoration> {
+        let mut items = Vec::new();
+        Self::current_indent_items(settings, state, &mut items);
+        if !settings.brackets {
+            return items;
+        }
+        if settings.scope {
+            if let Some(o) = state.scope {
+                let b = &state.brackets[o];
+                if let Some(p) = b.partner {
+                    let color = settings.bracket_color(b);
+                    let close = &state.brackets[p];
+                    let range = Range { start: b.range.end, end: close.range.start };
+                    if settings.scope_fill && range.start != range.end {
+                        items.push(deco(range, None, Some(with_alpha(&color, settings.scope_opacity))));
+                    }
+                    if settings.scope_border {
+                        Self::border_items(settings, state, b, close, &color, settings.scope_border_strength, true, &mut items);
+                        if settings.scope_border_outer > 0 {
+                            // The enclosing scopes' lines, fainter, nearest first.
+                            let mut outer: Vec<usize> = (0..o)
+                                .rev()
+                                .take(20_000)
+                                .filter(|&i| {
+                                    let ob = &state.brackets[i];
+                                    ob.depth < b.depth && ob.partner.is_some_and(|q| q > p)
+                                })
+                                .collect();
+                            outer.sort_by_key(|&i| std::cmp::Reverse(state.brackets[i].depth));
+                            for i in outer.into_iter().take(4) {
+                                let ob = &state.brackets[i];
+                                let oc = &state.brackets[ob.partner.unwrap()];
+                                let c = settings.bracket_color(ob);
+                                Self::border_items(settings, state, ob, oc, &c, settings.scope_border_outer, false, &mut items);
+                            }
+                        }
+                    }
+                    if settings.scope_restrain {
+                        // Dim everything outside the scope, like Rainbow Brackets' restrain.
+                        let fg = with_alpha(&settings.scope_restrain_color, settings.scope_restrain_strength);
+                        let last = state.line_count().saturating_sub(1);
+                        let end = openidea_plugin::Position::new(last, state.line_info(last).map_or(0, |l| l.2));
+                        let zero = openidea_plugin::Position::new(0, 0);
+                        for r in [Range { start: zero, end: b.range.start }, Range { start: close.range.end, end }] {
+                            if r.start != r.end {
+                                let mut item = deco(r, Some(fg.clone()), None);
+                                item.style = "muted".into();
+                                items.push(item);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if let Some(c) = state.caret.filter(|_| settings.match_caret) {
+            Self::pair_items(settings, state, c, &mut items);
+        }
+        items
+    }
+
+    /// The indent block around the caret: the deepest indent level of the
+    /// caret's line, on every line around it that has that level (blank
+    /// lines do not break it), drawn stronger.
+    fn current_indent_items(settings: &Settings, state: &FileState, items: &mut Vec<StyledDecoration>) {
+        let Some((line, _)) = state.caret_pos else { return };
+        if !settings.indents || settings.indent_current == 0 || state.indents.is_empty() {
+            return;
+        }
+        let on = |l: u32| {
+            let from = state.indents.partition_point(|b| b.range.start.line < l);
+            state.indents[from..].iter().take_while(move |b| b.range.start.line == l).filter(|b| !b.partial)
+        };
+        let Some(level) = on(line).map(|b| b.level).max() else { return };
+        let mut pick = |l: u32| -> bool {
+            match on(l).find(|b| b.level == level) {
+                Some(b) => {
+                    let mut item = Self::indent_item(settings, b);
+                    // A one-column guide, like IntelliJ's current indent guide.
+                    item.range.end = openidea_plugin::Position::new(b.range.start.line, b.range.start.character + 1);
+                    let color = color_for_depth(&settings.indent_palette, settings.colors, b.level);
+                    item.colors = Some(DecorationColors { foreground: None, background: Some(with_alpha(color, settings.indent_current)) });
+                    items.push(item);
+                    true
+                }
+                None => state.line_info(l).is_some_and(|i| i.1),
+            }
+        };
+        pick(line);
+        let mut l = line;
+        while l > 0 && line - l < 2000 && pick(l - 1) {
+            l -= 1;
+        }
+        let last = state.line_count();
+        let mut l = line + 1;
+        while l < last && l - line < 2000 && pick(l) {
+            l += 1;
+        }
+    }
+
+    fn pair_items(settings: &Settings, state: &FileState, c: usize, items: &mut Vec<StyledDecoration>) {
+        {
+            let pair = [Some(c), state.brackets.get(c).and_then(|b| b.partner)];
+            for b in pair.into_iter().flatten().filter_map(|i| state.brackets.get(i)) {
+                let color = settings.bracket_color(b);
+                let bg = if settings.match_inverse { color.clone() } else { with_alpha(&color, settings.match_tint) };
+                // The editor's own matching-bracket background sits on top of
+                // ours, so an underline in the bracket color marks the pair too.
+                let mut item = deco(b.range, Some(Self::pair_text(settings, &color)), Some(bg));
+                item.style = "underline".into();
+                items.push(item);
+            }
+        }
+    }
+
+    /// Text color of the caret pair: the configured one, or black/white for contrast.
+    pub(crate) fn pair_text(settings: &Settings, color: &str) -> String {
+        if !settings.match_inverse {
+            return color.to_string();
+        }
+        settings.match_text.clone().unwrap_or_else(|| contrast_text(color).into())
+    }
+
+}

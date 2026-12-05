@@ -70,11 +70,11 @@ pub const PRESETS: &[(&str, &str, &[(&str, &str)])] = &[
         "intellij",
         "Matches the IntelliJ plugins' defaults: Rainbow Brackets colors, Indent Rainbow tints, Rainbow Variable hues.",
         &[
-            ("palette", "jetbrains"),
+            ("palette", "rainbow-brackets"),
             ("indentsPalette", "indent-rainbow"),
             ("indentStyle", "block"),
             ("indentOpacity", "12"),
-            ("colors", "5"),
+            ("colors", "10"),
             ("scopeStyle", "highlight"),
             ("scopeOpacity", "8"),
             ("variablesColorMode", "hash"),

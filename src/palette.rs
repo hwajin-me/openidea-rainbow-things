@@ -6,6 +6,9 @@ pub const PALETTES: &[(&str, &[&str])] = &[
     ("classic", &["#e06c75", "#e5c07b", "#98c379", "#56b6c2", "#61afef", "#c678dd"]),
     // The Rainbow Brackets (JetBrains) default order: gold, orchid, sky blue.
     ("jetbrains", &["#ffd700", "#da70d6", "#179fff", "#00c853", "#ff6d00", "#ff4081"]),
+    // Rainbow Brackets' own Darcula / default (light) color schemes, ten levels.
+    ("rainbow-brackets", &["#e8ba36", "#54a857", "#359ff4", "#6e7ed9", "#179387", "#a5be00", "#005fa3", "#db7100", "#ffc666", "#38ff91"]),
+    ("rainbow-brackets-light", &["#3f9101", "#0e4a8e", "#b4960a", "#bc0ba2", "#61aa0d", "#3d017a", "#d6a60a", "#7710a3", "#a502ce", "#eb5a00"]),
     // VS Code's built-in bracket pair colorization.
     ("vscode", &["#ffd700", "#da70d6", "#179fff"]),
     ("pastel", &["#f28b82", "#fbbc88", "#fff3a3", "#8fd18c", "#87c7f1", "#c39af4", "#79d4c1"]),
@@ -82,6 +85,7 @@ pub fn hash(word: &str) -> u64 {
 }
 
 /// A stable color for an identifier, so the same name keeps its hue everywhere.
+#[cfg(test)]
 pub fn color_for_word<'a>(palette: &'a [String], colors: usize, word: &str) -> &'a str {
     let n = colors.min(palette.len()).max(1);
     &palette[(hash(word) % n as u64) as usize]
@@ -151,6 +155,19 @@ pub fn generate(hue: &str, luminosity: &str, n: usize) -> Vec<String> {
         .collect()
 }
 
+/// Hue in degrees of a `#rrggbb` color.
+pub fn hue(color: &str) -> f32 {
+    let c = |i: usize| u8::from_str_radix(color.get(i..i + 2).unwrap_or("00"), 16).unwrap_or(0) as f32 / 255.0;
+    let (r, g, b) = (c(1), c(3), c(5));
+    let max = r.max(g).max(b);
+    let d = max - r.min(g).min(b);
+    if d == 0.0 {
+        return 0.0;
+    }
+    let h = if max == r { ((g - b) / d).rem_euclid(6.0) } else if max == g { (b - r) / d + 2.0 } else { (r - g) / d + 4.0 };
+    h * 60.0
+}
+
 pub fn distinct(i: usize, saturation: f32, lightness: f32) -> String {
     hsl((i as f32 * 137.508) % 360.0, saturation, lightness)
 }
@@ -170,4 +187,14 @@ fn hsl(h: f32, saturation: f32, lightness: f32) -> String {
     };
     let f = |v: f32| ((v + m) * 255.0).round().clamp(0.0, 255.0) as u8;
     format!("#{:02x}{:02x}{:02x}", f(r), f(g), f(b))
+}
+
+/// Light-theme counterpart of a color: Rainbow Brackets' light scheme for its
+/// dark colors (same level), `None` for every other color.
+pub fn light_of(color: &str) -> Option<&'static str> {
+    let find = |name: &str| PALETTES.iter().find(|(n, _)| *n == name).map(|(_, c)| *c);
+    let dark = find("rainbow-brackets")?;
+    let light = find("rainbow-brackets-light")?;
+    let c = color.get(..7)?.to_ascii_lowercase();
+    dark.iter().position(|d| *d == c).map(|i| light[i])
 }

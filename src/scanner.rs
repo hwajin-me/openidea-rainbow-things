@@ -309,11 +309,82 @@ pub struct Kinds {
     pub angle: bool,
     /// Color every `<`/`>` instead of only generic-looking ones.
     pub angle_all: bool,
+    /// Color `=>` (arrow functions, match arms) by nesting depth.
+    pub arrow_fat: bool,
+    /// Color `->` by nesting depth.
+    pub arrow_thin: bool,
+    /// `=>` only right after `)` (PHP: `fn($x) =>`, not array keys).
+    pub fat_after_paren: bool,
+    /// Rust closure pipes: `|a, b|` and `||`.
+    pub pipes: bool,
+    /// Anonymous function keywords followed by `(`: [`ANON_FUNCTION`] etc.
+    pub anon: u8,
+}
+
+/// `function (` (JavaScript, PHP).
+pub const ANON_FUNCTION: u8 = 1;
+/// `fn (` (PHP arrow functions).
+pub const ANON_FN: u8 = 2;
+/// `fun (` (Kotlin).
+pub const ANON_FUN: u8 = 4;
+/// `func (` not starting a line (Go function literals).
+pub const ANON_FUNC: u8 = 8;
+
+fn ident_byte(b: u8) -> bool {
+    b.is_ascii_alphanumeric() || b == b'_' || b == b'$'
+}
+
+/// The last non-blank byte before `i` on the same line, if any.
+fn prev_nonblank(bytes: &[u8], i: usize) -> Option<usize> {
+    let mut j = i;
+    while j > 0 {
+        j -= 1;
+        match bytes[j] {
+            b' ' | b'\t' => continue,
+            b'\n' | b'\r' => return None,
+            _ => return Some(j),
+        }
+    }
+    None
+}
+
+fn next_nonblank(bytes: &[u8], mut i: usize) -> Option<u8> {
+    while i < bytes.len() && matches!(bytes[i], b' ' | b'\t') {
+        i += 1;
+    }
+    bytes.get(i).copied()
+}
+
+/// PHP: `=>` of an arrow function (`fn(...) =>`, `fn($x): int =>`), not
+/// an array key: an `fn` keyword earlier in the same statement on this line.
+fn php_arrow_fn(bytes: &[u8], eq: usize) -> bool {
+    let start = bytes[..eq].iter().rposition(|&b| matches!(b, b'\n' | b';' | b'[' | b',')).map_or(0, |k| k + 1);
+    let seg = &bytes[start..eq];
+    seg.windows(2).enumerate().any(|(k, w)| {
+        w == b"fn"
+            && (k == 0 || !ident_byte(seg[k - 1]))
+            && next_nonblank(seg, k + 2) == Some(b'(')
+    })
+}
+
+/// A Rust closure's opening `|`: after `(`, `,`, `=`, `{`, `;`, `:` or the
+/// words `move` / `return`.
+fn closure_start(bytes: &[u8], i: usize) -> bool {
+    let Some(j) = prev_nonblank(bytes, i) else { return true };
+    if matches!(bytes[j], b'(' | b',' | b'=' | b'{' | b';' | b':' | b'[') {
+        return !(bytes[j] == b'=' && j > 0 && matches!(bytes[j - 1], b'=' | b'!' | b'<' | b'>'));
+    }
+    let end = j + 1;
+    let mut k = end;
+    while k > 0 && ident_byte(bytes[k - 1]) {
+        k -= 1;
+    }
+    matches!(&bytes[k..end], b"move" | b"return")
 }
 
 impl Default for Kinds {
     fn default() -> Self {
-        Kinds { round: true, square: true, curly: true, angle: true, angle_all: false }
+        Kinds { round: true, square: true, curly: true, angle: true, angle_all: false, arrow_fat: true, arrow_thin: false, fat_after_paren: false, pipes: false, anon: 0 }
     }
 }
 
@@ -345,6 +416,8 @@ pub struct BracketRun {
     /// Positions of brackets known to be unmatched (closers with no opener,
     /// and `<` guesses dropped as comparisons).
     pub unmatched: Vec<(u32, u32)>,
+    /// `=>` / `->` tokens (two columns) with the number of brackets open around them.
+    pub arrows: Vec<(Range, usize)>,
 }
 
 fn opener_of(close: char) -> char {
@@ -369,13 +442,21 @@ fn enabled(kinds: &Kinds, c: char) -> bool {
 /// Whether `<` at `i` opens a generic/type parameter list rather than being a
 /// comparison or shift: it must follow an identifier character (or `::`) with
 /// no space, and not be followed by `<`, `=` or whitespace.
+/// Marks a guessed `<` that turned out to be a comparison.
+pub const NOT_A_BRACKET: char = '\0';
+
 fn is_generic_open(text: &str, i: usize) -> bool {
+    // `i<10`, `a<-b`: comparisons, never type parameters.
+    if char_at(text, i + 1).is_some_and(|c| c.is_ascii_digit() || c == '-') {
+        return false;
+    }
     let prev_ok = word_before(text, i) || (i > 0 && text.as_bytes()[i - 1] == b':');
     let next_ok = char_at(text, i + 1).is_some_and(|c| !c.is_whitespace() && c != '=' && c != '<');
     prev_ok && next_ok
 }
 
 /// Bracket characters in code with their nesting depth and matching partner.
+#[cfg(test)]
 pub fn scan_brackets_in(s: &Scanned, kinds: Kinds) -> Vec<Bracket> {
     scan_brackets_range(s, kinds, 0, s.text.len(), 0, &[], true).brackets
 }
@@ -397,10 +478,76 @@ pub fn scan_brackets_range(
     let mut cur = Cursor::at_line(s.text, from, line0);
     let mut out: Vec<Bracket> = Vec::new();
     let mut unmatched = Vec::new();
+    let mut arrows = Vec::new();
+    // Closing `|` of a Rust closure found ahead, and the depth to use.
+    let mut pipe_close: Option<(usize, usize)> = None;
     // (opener, index in out; None when it opened before `from` or is not kept, line, col)
     let mut stack: Vec<(char, Option<usize>, u32, u32)> = open.iter().map(|o| (o.ch, None, o.line, o.col)).collect();
     for i in from..to.min(bytes.len()) {
         let ch = bytes[i] as char;
+        if keep && kinds.pipes && bytes[i] == b'|' && s.code.get(i) {
+            if let Some((at, d)) = pipe_close.filter(|(at, _)| *at == i) {
+                let p = cur.at(at);
+                arrows.push((Range { start: p, end: Position::new(p.line, p.character + 1) }, d));
+                pipe_close = None;
+                continue;
+            }
+            if pipe_close.is_none() && closure_start(bytes, i) {
+                let p = cur.at(i);
+                if bytes.get(i + 1) == Some(&b'|') {
+                    arrows.push((Range { start: p, end: Position::new(p.line, p.character + 2) }, stack.len()));
+                    pipe_close = Some((usize::MAX, 0));
+                    continue;
+                }
+                // Parameters may span lines; they never contain `;`, `{` or `}`.
+                let limit = (i + 1 + 2000).min(bytes.len());
+                let stop = bytes[i + 1..limit].iter().position(|&b| matches!(b, b';' | b'{' | b'}')).map_or(limit, |n| i + 1 + n);
+                if let Some(n) = bytes[i + 1..stop].iter().position(|&b| b == b'|') {
+                    arrows.push((Range { start: p, end: Position::new(p.line, p.character + 1) }, stack.len()));
+                    pipe_close = Some((i + 1 + n, stack.len()));
+                }
+                continue;
+            }
+        }
+        if pipe_close.is_some_and(|(at, _)| at == usize::MAX) {
+            pipe_close = None; // second `|` of `||` passed
+        }
+        if keep && kinds.anon != 0 && matches!(bytes[i], b'f') && s.code.get(i) && !(i > 0 && ident_byte(bytes[i - 1])) {
+            let word_end = (i..bytes.len()).find(|&k| !ident_byte(bytes[k])).unwrap_or(bytes.len());
+            let flag = match &bytes[i..word_end] {
+                b"function" => ANON_FUNCTION,
+                b"fn" => ANON_FN,
+                b"fun" => ANON_FUN,
+                b"func" => ANON_FUNC,
+                _ => 0,
+            };
+            if kinds.anon & flag != 0
+                && next_nonblank(bytes, word_end) == Some(b'(')
+                && (flag != ANON_FUNC || prev_nonblank(bytes, i).is_some())
+            {
+                let p = cur.at(i);
+                arrows.push((Range { start: p, end: Position::new(p.line, p.character + (word_end - i) as u32) }, stack.len()));
+            }
+        }
+        if keep
+            && bytes[i] == b'>'
+            && i > 0
+            && ((bytes[i - 1] == b'=' && kinds.arrow_fat) || (bytes[i - 1] == b'-' && kinds.arrow_thin))
+            && !(i > 1 && matches!(bytes[i - 2], b'=' | b'-' | b'<' | b'>' | b'!'))
+            && !(bytes[i - 1] == b'=' && kinds.fat_after_paren && !php_arrow_fn(bytes, i - 1))
+            && s.code.get(i)
+            && s.code.get(i - 1)
+        {
+            let p = cur.at(i);
+            if p.character > 0 {
+                let start = Position::new(p.line, p.character - 1);
+                // Inside a lambda or match `{`, the arrow takes the brace's
+                // color, like Rainbow Brackets' Kotlin `{ x -> }`.
+                let d = if stack.last().is_some_and(|t| t.0 == '{') { stack.len() - 1 } else { stack.len() };
+                arrows.push((Range { start, end: Position::new(p.line, p.character + 1) }, d));
+            }
+            continue;
+        }
         if !matches!(bytes[i], b'(' | b')' | b'[' | b']' | b'{' | b'}' | b'<' | b'>') || !s.code.get(i) || !enabled(&kinds, ch) {
             continue;
         }
@@ -424,8 +571,12 @@ pub fn scan_brackets_range(
         // An unclosed `<` (a comparison we guessed wrong) never blocks a real closer.
         if ch != '>' {
             while stack.last().map(|t| t.0) == Some('<') {
-                let (_, _, l, c) = stack.pop().unwrap();
-                unmatched.push((l, c));
+                // A `<` guessed as generic was a comparison: not a bracket,
+                // so neither colored nor flagged.
+                let (_, oi, _, _) = stack.pop().unwrap();
+                if let Some(oi) = oi {
+                    out[oi].ch = NOT_A_BRACKET;
+                }
             }
         }
         let depth = stack.len().saturating_sub(1);
@@ -447,7 +598,15 @@ pub fn scan_brackets_range(
             out.push(Bracket { range, depth, ch, partner, outside });
         }
     }
-    BracketRun { brackets: out, stack: stack.into_iter().map(|(ch, _, line, col)| Open { ch, line, col }).collect(), unmatched }
+    if to >= bytes.len() {
+        // End of the text: `<` guesses never closed were comparisons too.
+        for (ch, oi, _, _) in &stack {
+            if let (Some(oi), '<') = (oi, ch) {
+                out[*oi].ch = NOT_A_BRACKET;
+            }
+        }
+    }
+    BracketRun { brackets: out, stack: stack.into_iter().map(|(ch, _, line, col)| Open { ch, line, col }).collect(), unmatched, arrows }
 }
 
 /// Brackets with C-like rules and every kind enabled.
@@ -474,7 +633,9 @@ pub fn scope_at(brackets: &[Bracket], line: u32, col: u32) -> Option<usize> {
 }
 
 pub fn bracket_at(brackets: &[Bracket], line: u32, col: u32) -> Option<usize> {
-    let hit = |c: u32| brackets.iter().position(|b| b.range.start.line == line && b.range.start.character == c);
+    let hit = |c: u32| {
+        brackets.iter().position(|b| b.ch != NOT_A_BRACKET && b.range.start.line == line && b.range.start.character == c)
+    };
     hit(col).or_else(|| col.checked_sub(1).and_then(hit))
 }
 
@@ -656,23 +817,6 @@ pub fn scan_words_range<'a>(s: &Scanned<'a>, from: usize, to: usize, line0: u32)
 pub fn scan_words(text: &str) -> Vec<WordOccurrence<'_>> {
     scan_words_in(&scan(text, &Lang::C_LIKE, Skip::default()))
 }
-
-/// Keywords and primitive type names common across mainstream languages;
-/// never colored as variables.
-pub const KEYWORDS: &[&str] = &[
-    "abstract", "and", "as", "async", "await", "break", "case", "catch", "class", "const", "continue",
-    "crate", "def", "default", "defer", "del", "do", "dyn", "elif", "else", "enum", "except", "export",
-    "extends", "extern", "false", "final", "finally", "fn", "for", "from", "fun", "func", "function",
-    "go", "if", "impl", "implements", "import", "in", "interface", "is", "lambda", "let", "loop",
-    "match", "mod", "move", "mut", "new", "nil", "None", "not", "null", "object", "or", "override",
-    "package", "pass", "private", "protected", "pub", "public", "raise", "ref", "return", "self",
-    "Self", "static", "struct", "super", "switch", "this", "throw", "throws", "trait", "true", "True",
-    "False", "try", "type", "typeof", "undefined", "unsafe", "use", "val", "var", "void", "when",
-    "where", "while", "with", "yield", "instanceof", "readonly", "sealed", "data", "inline", "internal",
-    "open", "lateinit", "companion", "goto", "volatile", "transient", "synchronized", "native",
-    "boolean", "int", "long", "short", "byte", "char", "float", "double", "string", "bool", "u8", "u16",
-    "u32", "u64", "u128", "usize", "i8", "i16", "i32", "i64", "i128", "isize", "f32", "f64", "str",
-];
 
 /// A tag name of HTML/XML-like markup with its nesting depth.
 #[derive(Debug, Clone, PartialEq)]

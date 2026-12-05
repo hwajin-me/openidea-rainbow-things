@@ -1,6 +1,6 @@
 id = "hwajin.rainbow-things"
 name = "Rainbow Things"
-version = "0.11.9"
+version = "0.12.0"
 description = "Rainbow indentation guides, bracket colorization and variable highlighting."
 authors = ["hwajin.lee"]
 license = "MIT"
@@ -11,6 +11,8 @@ activation = ["on-language:*"]
 
 [capabilities]
 required = ["project.read", "editor.read", "events"]
+# Only for the settings preview, which writes a sample under .openidea/.
+optional = ["project.write"]
 
 [[contributes.commands]]
 id = "refresh"
@@ -19,6 +21,22 @@ title = "Rainbow Things: Refresh Current File"
 [[contributes.commands]]
 id = "refresh-all"
 title = "Rainbow Things: Refresh All Editors"
+
+[[contributes.commands]]
+id = "preview"
+title = "Rainbow Things: Open Preview"
+
+[[contributes.commands]]
+id = "scope-highlight"
+title = "Rainbow Things: Highlight Current Scope (toggle)"
+
+[[contributes.commands]]
+id = "scope-restrain"
+title = "Rainbow Things: Dim Outside Current Scope (toggle)"
+
+[[contributes.commands]]
+id = "scope-clear"
+title = "Rainbow Things: Clear Scope Highlight"
 
 [[contributes.commands]]
 id = "palettes"
@@ -31,4 +49,17 @@ languages = ["*"]
 
 [contributes.settings]
 title = "Rainbow Things"
+
+[[contributes.settings.pages]]
+id = "general"
+title = "Colors, Brackets, Indents & Variables"
 schema = "settings.schema.json"
+
+[[contributes.settings.pages]]
+id = "preview"
+title = "Preview"
+schema = "settings-preview.schema.json"
+
+[[contributes.settings.pages.actions]]
+title = "Open Preview"
+command = "preview"

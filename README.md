@@ -31,10 +31,29 @@ mkdir -p dist && cp target/wasm32-wasip2/release/openidea_plugin_hwajin_rainbow_
 
 Then install the folder (with `plugin.toml`, `settings.schema.json`, `dist/plugin.wasm`) in OpenIDEA.
 
+## 0.12
+
+- **Rainbow lambdas and anonymous functions** (`arrows`, `arrowTokens = auto`, `anonymousFunctions`), colored at their nesting depth:
+  - JavaScript/TypeScript: `=>`, `function (…)`
+  - Kotlin: `{ x -> … }`, `fun (…)`; Java: `x -> …`
+  - Rust: closure pipes `|a, b|` and `||`, match-arm `=>`
+  - Go: function literals `func (…)` (not top-level declarations)
+  - PHP: `fn ($x) =>`, `function ($y)` (array `'k' => v` is left alone)
+- **Nearby variables never share a color**: names used within `variablesNeighborLines` lines of each other are colored like a map (graph coloring), in both palette and distinct modes. Turn off with `variablesNeighborDistinct`.
+- **Border lines**: with `scopeStyle = border`, up to four enclosing scopes get fainter guide lines (`scopeBorderOuter`, `scopeBorderOuterStrength`).
+- **Current indent block**: the caret's indent level is drawn stronger through blank lines (`indentHighlightCurrent`, `indentCurrentOpacity`).
+
+- **Settings preview**: Settings › Rainbow Things › Preview › *Open Preview* (or the command *Rainbow Things: Open Preview*) writes a sample in the chosen language (`previewLanguage`: TypeScript, Kotlin, Java, Rust, Go, PHP, Python, HTML) to `.openidea/rainbow-preview/` and opens it; pending settings are applied first and every later change recolors it at once. Needs the optional `project.write` permission.
+
+- **Scope highlight commands** (Rainbow Brackets' ⌘-click / ⌥-click): *Highlight Current Scope* and *Dim Outside Current Scope* toggle over the configured `scopeStyle` (run again or *Clear Scope Highlight* to stop). OpenIDEA gives plugins no mouse events, so bind them to keys in Keymap instead.
+
+- **Cross-checked with Rainbow Brackets' source**: `rainbow-brackets` / `rainbow-brackets-light` palettes (its Darcula and default schemes, ten levels; the light theme gets the matching light color), used by the `intellij` preset with 10 colors; more `colors` than a palette has are filled by the color generator instead of repeating; `<` comparisons (`i<n`, `a<b`) are no longer colored or flagged as unmatched; Kotlin `{ x -> }` and match arms color the arrow like their `{`; `disabledExtensions` accepts language names (kotlin, rust, …).
+
 ## Known host limits
 
 - OpenIDEA's semantic highlighting (e.g. rust-analyzer) paints over plugin bracket text colors, so brackets also get a faint tint (`bracketTintOpacity`, 14–16% in the comfort presets). IntelliJ's Rainbow Brackets has no tint.
 - After OpenIDEA starts or reclaims an idle plugin, the plugin learns the caret only from the next editor event (activation has no caret), so a huge file deep below the top is colored on the first caret move.
+- *Dim Outside Current Scope* / `scopeStyle = restrain` dims text through a text color, which languages with the editor's own semantic highlighting (TypeScript, Rust, …) paint over, so it shows only where plugin text colors win; *Highlight Current Scope* works everywhere.
 - Backgrounds cover each line's text height only, so stacked indent tints show thin gaps between lines.
 
 ## 0.10

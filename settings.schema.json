@@ -25,6 +25,8 @@
       "enum": [
         "classic",
         "jetbrains",
+        "rainbow-brackets",
+        "rainbow-brackets-light",
         "vscode",
         "pastel",
         "vivid",
@@ -92,7 +94,7 @@
     "colors": {
       "type": "integer",
       "title": "Bracket/indent color count",
-      "description": "How many palette colors nesting levels cycle through.",
+      "description": "How many palette colors nesting levels cycle through. Past the palette's length, extra levels come from the color generator (generatorHue / generatorLuminosity) instead of repeating.",
       "default": 6,
       "minimum": 1,
       "maximum": 16,
@@ -123,6 +125,8 @@
         "inherit",
         "classic",
         "jetbrains",
+        "rainbow-brackets",
+        "rainbow-brackets-light",
         "vscode",
         "pastel",
         "vivid",
@@ -188,6 +192,27 @@
       ],
       "group": "2. Brackets"
     },
+    "arrows": {
+      "type": "boolean",
+      "title": "Rainbow arrows",
+      "description": "Color arrow tokens (=> of arrow functions, lambdas, match arms) with the color of their nesting depth.",
+      "default": true,
+      "group": "2. Brackets"
+    },
+    "arrowTokens": {
+      "type": "string",
+      "title": "Arrow tokens",
+      "description": "auto picks by language: => for JavaScript/TypeScript/C#/Scala/Dart/Rust match arms/PHP fn (after `)` only), -> for Java and Kotlin lambdas. Or a comma-separated list (=>, ->) for every language.",
+      "default": "auto",
+      "group": "2. Brackets"
+    },
+    "anonymousFunctions": {
+      "type": "boolean",
+      "title": "Rainbow anonymous functions",
+      "description": "Color anonymous function keywords and closure pipes at their depth: JavaScript/TypeScript/PHP function(…), PHP fn(…), Kotlin fun(…), Go func literals, Rust |a, b| and || closures.",
+      "default": true,
+      "group": "2. Brackets"
+    },
     "bracketsSkipFirstLevel": {
       "type": "boolean",
       "title": "Skip first-level brackets",
@@ -204,6 +229,8 @@
         "inherit",
         "classic",
         "jetbrains",
+        "rainbow-brackets",
+        "rainbow-brackets-light",
         "vscode",
         "pastel",
         "vivid",
@@ -239,6 +266,8 @@
         "inherit",
         "classic",
         "jetbrains",
+        "rainbow-brackets",
+        "rainbow-brackets-light",
         "vscode",
         "pastel",
         "vivid",
@@ -274,6 +303,8 @@
         "inherit",
         "classic",
         "jetbrains",
+        "rainbow-brackets",
+        "rainbow-brackets-light",
         "vscode",
         "pastel",
         "vivid",
@@ -309,6 +340,8 @@
         "inherit",
         "classic",
         "jetbrains",
+        "rainbow-brackets",
+        "rainbow-brackets-light",
         "vscode",
         "pastel",
         "vivid",
@@ -446,6 +479,21 @@
       "maximum": 100,
       "group": "3. Caret pair & current block"
     },
+    "scopeBorderOuter": {
+      "type": "boolean",
+      "title": "Border lines for enclosing scopes",
+      "description": "With the border style, also draw fainter lines for up to four enclosing scopes.",
+      "default": true,
+      "group": "3. Caret pair & current block"
+    },
+    "scopeBorderOuterStrength": {
+      "type": "number",
+      "title": "Enclosing border line strength (%)",
+      "default": 15,
+      "minimum": 5,
+      "maximum": 100,
+      "group": "3. Caret pair & current block"
+    },
     "scopeRestrainStrength": {
       "type": "number",
       "title": "Scope restrain strength (%)",
@@ -486,6 +534,8 @@
         "inherit",
         "classic",
         "jetbrains",
+        "rainbow-brackets",
+        "rainbow-brackets-light",
         "vscode",
         "pastel",
         "vivid",
@@ -548,6 +598,21 @@
       "maximum": 100,
       "group": "4. Indents"
     },
+    "indentHighlightCurrent": {
+      "type": "boolean",
+      "title": "Highlight the caret's indent block",
+      "description": "Draw a guide line for the caret's indent level, through blank lines.",
+      "default": true,
+      "group": "4. Indents"
+    },
+    "indentCurrentOpacity": {
+      "type": "number",
+      "title": "Current indent block opacity (%)",
+      "default": 30,
+      "minimum": 1,
+      "maximum": 100,
+      "group": "4. Indents"
+    },
     "indentErrorHighlight": {
       "type": "boolean",
       "title": "Highlight broken indentation",
@@ -587,6 +652,22 @@
       ],
       "group": "5. Variables & parameters"
     },
+    "variablesNeighborDistinct": {
+      "type": "boolean",
+      "title": "Different colors for nearby variables",
+      "description": "Names used close together never share a color (map-coloring), as long as the palette has enough colors.",
+      "default": true,
+      "group": "5. Variables & parameters"
+    },
+    "variablesNeighborLines": {
+      "type": "number",
+      "title": "Nearby distance (lines)",
+      "description": "Names within this many lines of each other count as neighbors (0 = same line only).",
+      "default": 3,
+      "minimum": 0,
+      "maximum": 50,
+      "group": "5. Variables & parameters"
+    },
     "variablesPalette": {
       "type": "string",
       "title": "Variable palette",
@@ -597,6 +678,8 @@
         "variables",
         "classic",
         "jetbrains",
+        "rainbow-brackets",
+        "rainbow-brackets-light",
         "vscode",
         "pastel",
         "vivid",
@@ -628,7 +711,7 @@
       "description": "How many palette colors names are spread over (wraps the palette).",
       "default": 12,
       "minimum": 1,
-      "maximum": 32,
+      "maximum": 64,
       "group": "5. Variables & parameters"
     },
     "variablesMinLength": {
@@ -718,6 +801,13 @@
       "default": 50000000,
       "minimum": 1000,
       "maximum": 200000000,
+      "group": "7. Advanced"
+    },
+    "disabledExtensions": {
+      "type": "string",
+      "title": "Disabled file extensions",
+      "description": "Comma-separated extensions or language names (kotlin, rust, python, javascript, typescript, …) where nothing is colored, like Rainbow Brackets' 'Do NOT rainbowify these languages'.",
+      "default": "",
       "group": "7. Advanced"
     }
   }

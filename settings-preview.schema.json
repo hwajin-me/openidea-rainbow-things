@@ -1,0 +1,22 @@
+{
+  "type": "object",
+  "properties": {
+    "previewLanguage": {
+      "type": "string",
+      "title": "Preview language",
+      "description": "Sample file opened by Open Preview. It is written to .openidea/rainbow-preview/ in the project and recolors as soon as settings change.",
+      "enum": [
+        "typescript",
+        "kotlin",
+        "java",
+        "rust",
+        "go",
+        "php",
+        "python",
+        "html"
+      ],
+      "default": "typescript",
+      "group": "Preview"
+    }
+  }
+}
