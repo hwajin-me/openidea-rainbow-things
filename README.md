@@ -14,7 +14,7 @@ Inspired by the IntelliJ plugins [Rainbow Brackets](https://plugins.jetbrains.co
 | Caret | Matching pair, current scope highlight / border lines / dim-outside, scope toggle commands |
 | Blocks | `{}` block fill and border lines in the depth color, for the block around the caret or every block |
 | Tags | HTML / XML / JSX tag names colored by depth |
-| Presets | `comfort` (default), `comfort-light`, `night`, `minimal`, `focus`, `intellij`, `ocean`, `forest`, `nord`, `dracula`, `catppuccin`, `gruvbox`, `solarized-light`, `colorblind`, `vivid` |
+| Presets | `reference` (default: like Rainbow Brackets + Indent Rainbow), `comfort`, `comfort-light`, `night`, `minimal`, `focus`, `intellij`, `ocean`, `forest`, `nord`, `dracula`, `catppuccin`, `gruvbox`, `solarized-light`, `colorblind`, `vivid` |
 | Huge files | 2,000,000 lines (33 MB) open in about 55 ms; indexing runs in budgeted pieces |
 
 Every option is in **Settings › Rainbow Things**. The **Preview** page opens a sample file in the chosen language that recolors as you change settings (needs the optional `project.write` permission).

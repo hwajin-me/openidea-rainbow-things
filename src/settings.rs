@@ -195,7 +195,7 @@ thread_local! {
 impl Settings {
     /// Read host settings and apply preset defaults.
     pub(crate) fn load() -> Self {
-        let preset = host::setting_string("preset").unwrap_or_else(|| "comfort".into());
+        let preset = host::setting_string("preset").unwrap_or_else(|| "reference".into());
         PRESET.with(|p| *p.borrow_mut() = preset.trim().to_string());
         let custom = s_str("customColors", "");
         let base = s_str("palette", DEFAULT_PALETTE);
@@ -260,7 +260,7 @@ impl Settings {
             scope: s_bool("scopeBackground", true) && s_str("scopeStyle", "highlight") != "none",
             indent_line: s_str("indentStyle", "block") == "line",
             tags: s_bool("tagNames", true),
-            tag_bg_opacity: s_num("tagNameBackgroundOpacity", 30.0, 0.0, 100.0) as u32,
+            tag_bg_opacity: s_num("tagNameBackgroundOpacity", 15.0, 0.0, 100.0) as u32,
             tag_extensions: s_str("tagNameExtensions", "html,htm,xml,xhtml,svg,vue,svelte,jsx,tsx,xaml,axaml,plist")
                 .split(|c: char| c == ',' || c.is_whitespace())
                 .map(|e| e.trim().trim_start_matches('.').to_ascii_lowercase())
@@ -272,7 +272,7 @@ impl Settings {
                 .filter(|e| !e.is_empty())
                 .flat_map(language_extensions)
                 .collect(),
-            scope_opacity: s_num("scopeOpacity", 10.0, 1.0, 100.0) as u32,
+            scope_opacity: s_num("scopeOpacity", 6.0, 1.0, 100.0) as u32,
             scope_fill: matches!(s_str("scopeStyle", "highlight").as_str(), "highlight" | "highlight+border"),
             scope_border: matches!(s_str("scopeStyle", "highlight").as_str(), "border" | "highlight+border"),
             scope_restrain: s_str("scopeStyle", "highlight") == "restrain",
@@ -345,7 +345,7 @@ impl Settings {
                 mode => mode,
             },
             block_fill: Reach::parse(&s_str("blockFill", "none")),
-            block_fill_opacity: s_num("blockFillOpacity", 8.0, 1.0, 100.0) as u32,
+            block_fill_opacity: s_num("blockFillOpacity", 6.0, 1.0, 20.0) as u32,
             block_border: Reach::parse(&s_str("blockBorder", "none")),
             block_border_opacity: s_num("blockBorderOpacity", 35.0, 5.0, 100.0) as u32,
             block_skip_top: s_bool("blockSkipTopLevel", false),

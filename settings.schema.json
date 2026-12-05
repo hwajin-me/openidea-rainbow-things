@@ -4,9 +4,10 @@
       "type": "string",
       "title": "Preset",
       "description": "Starting point for every setting below; a value you change by hand always wins. comfort / comfort-light / night are low-strain (muted colors, faint tints). minimal: brackets + thin guides. focus: dims code outside the caret's block. intellij: the IntelliJ Rainbow Brackets / Indent Rainbow / Rainbow Variable look. vivid: high contrast.",
-      "default": "comfort",
+      "default": "reference",
       "enum": [
         "none",
+        "reference",
         "comfort",
         "comfort-light",
         "night",
@@ -523,7 +524,7 @@
     "scopeOpacity": {
       "type": "number",
       "title": "Scope background opacity (%)",
-      "default": 10,
+      "default": 6,
       "minimum": 1,
       "maximum": 100,
       "group": "3. Caret pair & current block"
@@ -532,23 +533,32 @@
       "type": "string",
       "title": "Block fill",
       "description": "Tint the inside of { } blocks with the block's depth color. current: the innermost { } block around the caret. all: every block, each tinting only its own region (its inside minus nested blocks), so nested fills never stack. Needs curly brackets on.",
-      "enum": ["none", "current", "all"],
+      "enum": [
+        "none",
+        "current",
+        "all"
+      ],
       "default": "none",
       "group": "3. Caret pair & current block"
     },
     "blockFillOpacity": {
       "type": "integer",
       "title": "Block fill opacity (%)",
-      "default": 8,
+      "default": 6,
       "minimum": 1,
-      "maximum": 100,
-      "group": "3. Caret pair & current block"
+      "maximum": 20,
+      "group": "3. Caret pair & current block",
+      "description": "Kept faint (max 20%): fills sit behind code and lower its contrast."
     },
     "blockBorder": {
       "type": "string",
       "title": "Block border",
       "description": "Border lines on { } blocks in the block's depth color: a bar down the block's column on its inner lines (decorations have no box style). current: the innermost { } block around the caret, with underlined braces. all: every block (bars only).",
-      "enum": ["none", "current", "all"],
+      "enum": [
+        "none",
+        "current",
+        "all"
+      ],
       "default": "none",
       "group": "3. Caret pair & current block"
     },
@@ -843,7 +853,11 @@
       "type": "string",
       "title": "Variable backgrounds",
       "description": "none: text colors only. selected: text colors, plus a background tint on every occurrence of the variable under the caret (follows the caret). all: every variable gets a background tint instead of a text color.",
-      "enum": ["none", "selected", "all"],
+      "enum": [
+        "none",
+        "selected",
+        "all"
+      ],
       "default": "none",
       "group": "5. Variables & parameters"
     },
@@ -871,7 +885,7 @@
       "type": "number",
       "title": "Tag name background opacity (%)",
       "description": "The editor's HTML/XML highlighting overrides tag-name text colors, so the depth color is also shown as a background tint. 0 turns it off.",
-      "default": 30,
+      "default": 15,
       "minimum": 0,
       "maximum": 100,
       "group": "6. HTML / XML tags"

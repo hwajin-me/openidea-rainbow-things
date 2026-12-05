@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.12.27
+
+- Back to the look of Rainbow Brackets + Indent Rainbow by default:
+  - new default preset `reference`: rainbow-brackets / indent-rainbow palettes, faint indent tints (10%), scope shown as a border (no fill behind code), low tag tint;
+  - lower defaults: `scopeOpacity` 10 → 6, `tagNameBackgroundOpacity` 30 → 15, `blockFillOpacity` 8 → 6 (max 20);
+  - block fill/border and variable backgrounds stay opt-in (`none` by default).
+- The former default is still available as preset `comfort`.
+
 ## 0.12.26
 
 - Block fills are drawn per line, from each line's text start to its end: no tint over indentation (the leftmost columns no longer take the inner block's color), blank lines skipped, one item per line clipped to the published window and counted toward the item limit.

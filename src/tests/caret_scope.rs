@@ -51,7 +51,7 @@ fn scope_around_caret_gets_background() {
     assert_eq!(s.len(), 1);
     assert_eq!((s[0].range.start.character, s[0].range.end.character), (6, 10), "inside [ ]");
     let c = default_palette()[1].clone();
-    assert_eq!(s[0].colors.as_ref().unwrap().background.as_deref(), Some(with_alpha(&c, 10).as_str()));
+    assert_eq!(s[0].colors.as_ref().unwrap().background.as_deref(), Some(with_alpha(&c, 6).as_str()));
     caret(&mock, &mut plugin, &path, 0, 3);
     assert_eq!(styled(&mock, &path)[0].range.start.character, 2, "inside ( )");
 }

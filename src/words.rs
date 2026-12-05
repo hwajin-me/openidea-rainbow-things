@@ -469,7 +469,9 @@ mod golden_tests {
     /// the output from before the scan and the coloring were reworked.
     #[test]
     fn word_colors_match_golden_fingerprint() {
-        let _mock = openidea_plugin::mock::MockHost::install();
+        let mock = openidea_plugin::mock::MockHost::install();
+        // The golden value was taken under the former default preset.
+        mock.set_setting("preset", "\"comfort\"");
         let variants = variants(&Settings::load());
         let mut h = FxHasher::default();
         for text in texts() {

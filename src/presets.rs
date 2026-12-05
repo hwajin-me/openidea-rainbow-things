@@ -10,6 +10,22 @@ type Preset = (&'static str, &'static str, &'static [(&'static str, &'static str
 pub(crate) const PRESETS: &[Preset] = &[
     ("none", "Plain defaults.", &[]),
     (
+        "reference",
+        "Like Rainbow Brackets + Indent Rainbow: colors on brackets and names only, faint tints in the indentation, nothing behind code.",
+        &[
+            ("palette", "rainbow-brackets"),
+            ("indentsPalette", "indent-rainbow"),
+            ("indentStyle", "block"),
+            ("indentOpacity", "10"),
+            ("scopeStyle", "border"),
+            ("caretMatchOpacity", "30"),
+            ("bracketTintOpacity", "20"),
+            ("tagNameBackgroundOpacity", "12"),
+            ("unmatchedColor", "#e57373"),
+            ("indentErrorColor", "#e57373"),
+        ],
+    ),
+    (
         "comfort",
         "Low-strain dark: muted colors, faint indent and scope tints, no extra backgrounds.",
         &[("indentsPalette", "indent-soft"), ("bracketTintOpacity", "16"), 
