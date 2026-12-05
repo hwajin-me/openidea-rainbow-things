@@ -131,3 +131,121 @@ fn word_positions_count_utf16_columns() {
         assert_eq!(w.range.start.character, col, "{:?}", w.text);
     }
 }
+
+#[test]
+fn backslash_crlf_continues_a_string() {
+    // The escape covers `\r\n` together, so the string runs on.
+    assert_eq!(chars("a.js", "s = 'a\\\r\n(b';\r\nf(x);\r\n"), "()");
+    assert_eq!(chars("a.c", "s = \"a\\\r\n(b\";\r\nf(x);\r\n"), "()");
+}
+
+#[test]
+fn line_comments_end_at_a_lone_carriage_return() {
+    assert_eq!(chars("a.js", "// note (\rf(x);\r"), "()");
+}
+
+#[test]
+fn shebang_lines_are_comments() {
+    assert_eq!(chars("a.ts", "#!/usr/bin/env node (\nf(x);\n"), "()");
+    assert_eq!(chars("a.rs", "#![allow(x)]\nfn f() {}\n"), "[()](){}");
+}
+
+#[test]
+fn long_regex_literals_and_jsx_text_slashes() {
+    // Generated tables have regexes far longer than a few hundred bytes.
+    let text = format!("d=/^(({})|on[A-Z].*)$/,f(x);\n", "abc|".repeat(400));
+    assert_eq!(chars("a.js", &text), "()");
+    assert_eq!(chars("a.js", "u=()=>/[(]/g;\n"), "()");
+    // `>/` in JSX text divides nothing and starts no regex.
+    assert!(all_paired("a.tsx", "const a = <p>/{n} (x)</p>;\nconst b = f(1);\n"));
+}
+
+#[test]
+fn ruby_regex_percent_literals_and_heredocs() {
+    assert_eq!(chars("a.rb", "x = s.match?(/[(]/) && t =~ /\\)/\nf(1)\n"), "()()");
+    assert_eq!(chars("a.rb", "when /(a/, /b)/ then f(1)\n"), "()");
+    assert_eq!(chars("a.rb", "assert_match /x(/, f(1)\n"), "()");
+    assert_eq!(chars("a.rb", "y = a / b / c; f(1)\n"), "()");
+    assert_eq!(chars("a.rb", "w = %w[a ( b] + %r{c{(}d} + %i(x [ y)\nf(1)\n"), "()");
+    assert_eq!(chars("a.rb", "r = n % (m); f(1)\n"), "()()");
+    let heredoc = "sql = <<~SQL.squish\n  SELECT (a\n  SQL\nf(1)\nx = <<-'EOS'\n )\n    EOS\ny << Z\ng(2)\n";
+    assert_eq!(chars("a.rb", heredoc), "()()");
+    assert_eq!(chars("a.rb", "q = \"a (\n b\"; f(1)\n"), "()");
+    assert_eq!(chars("a.sh", "cat <<EOF\n( [\nEOF\nf() { :; }\ncat <<< \"(\"\n"), "(){}");
+    // Shifts are not heredocs.
+    assert_eq!(chars("a.sh", "x=$((a << b))\nf() { :; }\nb\n"), "(())(){}");
+}
+
+/// Differential check against tree-sitter. `TSDIFF_DUMP` names a JSON-lines
+/// dump of `{"path", "hidden": [[s, e]..], "code": [[s, e]..]}` (comment and
+/// literal ranges minus interpolations) made by an external harness; every
+/// disagreeing run is written to `TSDIFF_REPORT` and counted per extension.
+/// Runs of at most three bytes next to a range edge (prefixes such as `r#`,
+/// `f`, `${`) and whitespace are not counted.
+#[test]
+#[ignore]
+fn tree_sitter_differential() {
+    let (Ok(dump), Ok(report)) = (std::env::var("TSDIFF_DUMP"), std::env::var("TSDIFF_REPORT")) else { return };
+    let mut out = String::new();
+    let mut totals: std::collections::BTreeMap<String, (usize, usize, usize, usize)> = Default::default();
+    for line in std::fs::read_to_string(dump).unwrap().lines() {
+        let v: serde_json::Value = serde_json::from_str(line).unwrap();
+        let path = v["path"].as_str().unwrap();
+        let Ok(text) = std::fs::read_to_string(path) else { continue };
+        let bytes = text.as_bytes();
+        // Ranges in tree pre-order (inner ones last): 0 hidden, 1 code,
+        // 2 unknown (C preprocessor arguments tree-sitter leaves unparsed).
+        let mut state = vec![1u8; text.len()];
+        let mut edges = std::collections::HashSet::new();
+        for op in v["ops"].as_array().unwrap() {
+            let [s, e, k] = [0, 1, 2].map(|j| op[j].as_u64().unwrap() as usize);
+            state[s..e].fill(k as u8);
+            edges.extend([s, e]);
+        }
+        let want: Vec<bool> = state.iter().map(|&k| k == 1).collect();
+        let got = scanner::scan(&text, &Lang::for_path(path), Skip::default());
+        let differs = |i: usize| state[i] != 2 && want[i] != got.code.get(i);
+        let ext = path.rsplit('.').next().unwrap().to_string();
+        let t = totals.entry(ext.clone()).or_default();
+        t.0 += 1;
+        t.3 += text.len();
+        let (mut bad, mut i) = (0, 0);
+        while i < text.len() {
+            if !differs(i) {
+                i += 1;
+                continue;
+            }
+            let start = i;
+            while i < text.len() && differs(i) && want[i] == want[start] {
+                i += 1;
+            }
+            let (mut s, mut e) = (start, i);
+            while s < e && bytes[s].is_ascii_whitespace() {
+                s += 1;
+            }
+            while e > s && bytes[e - 1].is_ascii_whitespace() {
+                e -= 1;
+            }
+            let near = |p: usize| (p.saturating_sub(3)..=p + 3).any(|q| edges.contains(&q));
+            let raw_prefix = bytes[s..e].iter().skip_while(|b| matches!(b, b'b' | b'c' | b'r')).all(|&b| b == b'#');
+            if s == e || ((e - s <= 3 || raw_prefix) && (near(s) || near(e))) {
+                continue;
+            }
+            bad += e - s;
+            let line_no = text[..s].matches('\n').count() + 1;
+            let ls = text[..s].rfind('\n').map_or(0, |n| n + 1);
+            let le = text[s..].find('\n').map_or(text.len(), |n| s + n);
+            let snippet: String = text[ls..le].chars().take(140).collect();
+            let kind = if want[s] { "WE_HIDE" } else { "WE_CODE" };
+            out += &format!("{ext}\t{kind}\t{path}:{line_no}@{s}\t{}\t{}\n", e - s, snippet.trim());
+        }
+        if bad > 0 {
+            t.1 += 1;
+            t.2 += bad;
+        }
+    }
+    for (ext, (files, diff_files, diff_bytes, total)) in &totals {
+        eprintln!("{ext:>5}: {files:>6} files, {diff_files:>5} disagree, {diff_bytes:>8} of {total:>10} bytes");
+    }
+    std::fs::write(report, out).unwrap();
+}

@@ -53,6 +53,11 @@ pub(crate) const DIGIT_SEPARATORS: u16 = 32;
 pub(crate) const PHP_ATTRIBUTES: u16 = 64;
 /// `/.../` regular expression literals (JavaScript, TypeScript).
 pub(crate) const REGEX_LITERALS: u16 = 128;
+/// Ruby literals: `%w[..]` / `%r{..}` percent literals and `ident /re/`
+/// regex arguments.
+pub(crate) const RUBY_LITERALS: u16 = 256;
+/// `<<~ID` / `<<-ID` / `<<'ID'` here-documents (Ruby, shells).
+pub(crate) const HEREDOCS: u16 = 512;
 
 impl Lang {
     /// Default comment and quote rules for C-like source.
@@ -85,8 +90,15 @@ impl Lang {
                 ..Self::C_LIKE
             },
             "py" | "pyi" | "pyw" => Lang { features: TRIPLE_QUOTES, ..hash },
-            "sh" | "bash" | "zsh" | "fish" => Lang { features: HASH_STARTS_WORD, ..hash },
-            "rb" | "rake" | "gemspec" => Lang { interpolation: Some((b'"', b'#')), ..hash },
+            "sh" | "bash" | "zsh" | "fish" => Lang { features: HASH_STARTS_WORD | HEREDOCS, ..hash },
+            // Ruby strings span lines; backticks run commands.
+            "rb" | "rake" | "gemspec" => Lang {
+                backtick_strings: true,
+                multiline_strings: true,
+                features: REGEX_LITERALS | RUBY_LITERALS | HEREDOCS,
+                interpolation: Some((b'"', b'#')),
+                ..hash
+            },
             "js" | "jsx" | "mjs" | "cjs" | "ts" | "tsx" | "mts" | "cts" => Lang {
                 features: REGEX_LITERALS,
                 interpolation: Some((b'`', b'$')),

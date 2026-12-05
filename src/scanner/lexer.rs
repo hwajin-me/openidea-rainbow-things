@@ -24,8 +24,13 @@ enum Mode {
     Quote(Quote),
     /// A Rust raw string `r#"..."#`, closed by `"` and `hashes` `#`s.
     RawString { hashes: usize },
-    /// A JavaScript regular expression literal.
+    /// A JavaScript or Ruby regular expression literal.
     Regex { escaped: bool, in_class: bool },
+    /// The body of a here-document (`Lexer::heredoc`), from the line after
+    /// its opener.
+    Heredoc,
+    /// A Ruby percent literal `%w[..]`; `depth` counts nested openers.
+    Percent { open: u8, close: u8, depth: u32, escaped: bool },
 }
 
 /// The state of a quoted literal.
@@ -60,6 +65,9 @@ pub(crate) struct Lexer {
     /// Open string interpolations, innermost last (at most
     /// `MAX_INTERPOLATION_DEPTH`; deeper `${` stays string text).
     interpolations: Vec<Interpolation>,
+    /// The here-document being read, or opened on the current line (its
+    /// body then starts at the next line break).
+    heredoc: Option<Heredoc>,
 }
 
 impl Lexer {
@@ -67,7 +75,25 @@ impl Lexer {
     pub(crate) fn advance(&mut self, text: &str, lang: &Lang, skip: Skip, code: &mut Bits, from: usize, to: usize) {
         let bytes = text.as_bytes();
         let end = to.min(bytes.len());
-        let starters = starter_bytes(lang);
+        // Stop tables for code mode, indexed by (interpolating, heredoc
+        // pending): braces and line breaks matter only then, and a single
+        // lookup per byte keeps the skip loop tight.
+        let mut starters = [starter_bytes(lang); 4];
+        for (k, table) in starters.iter_mut().enumerate() {
+            if k & 1 != 0 {
+                table[b'{' as usize] = true;
+                table[b'}' as usize] = true;
+            }
+            if k & 2 != 0 {
+                table[b'\n' as usize] = true;
+            }
+        }
+        // Look-ahead memo for regex literals, valid within this call only.
+        let mut slash = SlashScan::default();
+        // `#!/usr/bin/env node`: a shebang line is a comment (not Rust `#![`).
+        if from == 0 && self.tail == 0 && matches!(self.mode, Mode::Code) && bytes.starts_with(b"#!") && bytes.get(2) != Some(&b'[') {
+            self.mode = Mode::Line;
+        }
         let mut i = from;
         while i < end {
             if self.tail > 0 {
@@ -80,8 +106,8 @@ impl Lexer {
                 continue;
             }
             if matches!(self.mode, Mode::Code) {
-                let interpolating = !self.interpolations.is_empty();
-                while i < end && !starters[bytes[i] as usize] && !(interpolating && matches!(bytes[i], b'{' | b'}')) {
+                let stops = &starters[usize::from(!self.interpolations.is_empty()) | usize::from(self.heredoc.is_some()) << 1];
+                while i < end && !stops[bytes[i] as usize] {
                     i += 1;
                 }
                 if i == end {
@@ -99,7 +125,7 @@ impl Lexer {
                 i = stop;
                 continue;
             }
-            match self.step(text, lang, skip, i) {
+            match self.step(text, lang, skip, i, &mut slash) {
                 Step::Hidden => {
                     code.clear(i, i + 1);
                     i += 1;
@@ -121,7 +147,7 @@ impl Lexer {
             k
         };
         match self.mode {
-            Mode::Line => Some((run(&|b| b == b'\n'), skip.comments)),
+            Mode::Line => Some((run(&|b| b == b'\n' || b == b'\r'), skip.comments)),
             Mode::Block { close, .. } => {
                 let close0 = close.as_bytes()[0];
                 let open0 = lang.block_comment.filter(|_| lang.has(NESTED_COMMENTS)).map(|(open, _)| open.as_bytes()[0]);
@@ -132,16 +158,20 @@ impl Lexer {
                 Some((run(&|b| b == q.delimiter || b == b'\\' || b == b'\n' || Some(b) == sigil), skip.strings))
             }
             Mode::RawString { .. } => Some((run(&|b| b == b'"'), skip.strings)),
+            // A body line up to its break; line starts go to `step`.
+            Mode::Heredoc if i > 0 && bytes[i - 1] != b'\n' => Some((run(&|b| b == b'\n'), skip.strings)),
+            Mode::Percent { open, close, escaped: false, .. } => Some((run(&|b| b == open || b == close || b == b'\\'), skip.strings)),
             _ => None,
         }
     }
 
     /// Handle the byte at `i`.
-    fn step(&mut self, text: &str, lang: &Lang, skip: Skip, i: usize) -> Step {
+    fn step(&mut self, text: &str, lang: &Lang, skip: Skip, i: usize, slash: &mut SlashScan) -> Step {
         let bytes = text.as_bytes();
         let ch = bytes[i];
         match &mut self.mode {
-            Mode::Line if ch == b'\n' => {
+            // A lone `\r` ends a line too (classic Mac line breaks).
+            Mode::Line if ch == b'\n' || ch == b'\r' => {
                 self.mode = Mode::Code;
                 Step::Again
             }
@@ -195,14 +225,42 @@ impl Lexer {
                 }
                 hide(skip.strings)
             }
-            Mode::Code => self.step_code(text, lang, skip, i),
+            Mode::Heredoc => {
+                if (i == 0 || bytes[i - 1] == b'\n')
+                    && let Some(len) = self.heredoc.as_ref().and_then(|h| h.closes_at(bytes, i))
+                {
+                    self.mode = Mode::Code;
+                    self.heredoc = None;
+                    self.start_tail(len, skip.strings);
+                    return Step::Again;
+                }
+                hide(skip.strings)
+            }
+            Mode::Percent { open, close, depth, escaped } => {
+                if *escaped {
+                    *escaped = false;
+                } else if ch == b'\\' {
+                    *escaped = true;
+                } else if ch == *close {
+                    if *depth == 0 {
+                        self.mode = Mode::Code;
+                    } else {
+                        *depth -= 1;
+                    }
+                } else if ch == *open {
+                    *depth += 1;
+                }
+                hide(skip.strings)
+            }
+            Mode::Code => self.step_code(text, lang, skip, i, slash),
         }
     }
 
     fn step_quote(&mut self, bytes: &[u8], lang: &Lang, skip: Skip, i: usize, mut q: Quote) -> Step {
         let ch = bytes[i];
         if q.escaped {
-            q.escaped = false;
+            // `\` before CRLF continues the line through both bytes.
+            q.escaped = ch == b'\r' && bytes.get(i + 1) == Some(&b'\n');
         } else if ch == b'\\' && !q.raw {
             q.escaped = true;
         } else if self.interpolations.len() < MAX_INTERPOLATION_DEPTH && lang.interpolation.is_some_and(|(delimiter, sigil)| delimiter == q.delimiter && ch == sigil && bytes.get(i + 1) == Some(&b'{')) {
@@ -229,9 +287,13 @@ impl Lexer {
         hide(skip.strings)
     }
 
-    fn step_code(&mut self, text: &str, lang: &Lang, skip: Skip, i: usize) -> Step {
+    fn step_code(&mut self, text: &str, lang: &Lang, skip: Skip, i: usize, slash: &mut SlashScan) -> Step {
         let bytes = text.as_bytes();
         let ch = bytes[i];
+        if ch == b'\n' && self.heredoc.is_some() {
+            self.mode = Mode::Heredoc;
+            return Step::Code;
+        }
         if let Some(top) = self.interpolations.last_mut() {
             match ch {
                 b'{' => top.braces += 1,
@@ -282,10 +344,25 @@ impl Lexer {
                     Step::Code
                 }
             }
-            b'/' if lang.has(REGEX_LITERALS) && regex_can_start(bytes, i) => {
+            b'/' if lang.has(REGEX_LITERALS) && regex_can_start(bytes, i, lang.has(RUBY_LITERALS), slash) => {
                 self.mode = Mode::Regex { escaped: false, in_class: false };
                 hide(skip.strings)
             }
+            b'<' if lang.has(HEREDOCS) && self.heredoc.is_none() => {
+                // The opener line stays code; the body starts at its break.
+                self.heredoc = heredoc_at(bytes, i, lang.has(HASH_STARTS_WORD));
+                Step::Code
+            }
+            b'%' if lang.has(RUBY_LITERALS) => match percent_literal_at(bytes, i) {
+                Some((open, close)) => {
+                    // `%(` or `%w(`; `%|..|` closes before it could nest.
+                    let len = if bytes[i + 1] == open { 2 } else { 3 };
+                    self.mode = Mode::Percent { open, close, depth: 0, escaped: false };
+                    self.start_tail(len, skip.strings);
+                    Step::Again
+                }
+                None => Step::Code,
+            },
             _ => Step::Code,
         }
     }
@@ -295,7 +372,7 @@ impl Lexer {
         let triple = lang.has(TRIPLE_QUOTES) && ch != b'`' && starts_with_three(bytes, i, ch);
         self.mode = Mode::Quote(Quote {
             delimiter: ch,
-            multiline: triple || ch == b'`' || (ch == b'"' && lang.multiline_strings),
+            multiline: triple || ch == b'`' || (lang.multiline_strings && (ch == b'"' || lang.has(RUBY_LITERALS))),
             escaped: false,
             raw: ch == b'`' && lang.has(RAW_BACKTICKS),
             triple,
