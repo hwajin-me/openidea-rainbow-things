@@ -1228,6 +1228,20 @@ impl RainbowThings {
     }
 
     fn handle(&mut self, events: &[Event], ctx: &Invocation) {
+        // A reactivated plugin (after idle reclaim) has no caret yet: take
+        // it from the focused editor, so a huge file's window is built where
+        // the user is, not at the top.
+        if let Some(ed) = ctx.editor() {
+            let path = ed.path();
+            if let Some(r) = ed.selections().ok().and_then(|s| s.into_iter().next()) {
+                let st = self.files.entry(path).or_default();
+                if st.caret_pos.is_none() {
+                    st.caret_pos = Some((r.start.line, r.start.character));
+                    let l = r.start.line;
+                    st.window = (l.saturating_sub(WINDOW_LINES), l + WINDOW_LINES);
+                }
+            }
+        }
         for event in events {
             match event {
                 Event::FileOpened(path) => {

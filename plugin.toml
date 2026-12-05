@@ -1,6 +1,6 @@
 id = "hwajin.rainbow-things"
 name = "Rainbow Things"
-version = "0.11.8"
+version = "0.11.9"
 description = "Rainbow indentation guides, bracket colorization and variable highlighting."
 authors = ["hwajin.lee"]
 license = "MIT"

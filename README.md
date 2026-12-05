@@ -34,6 +34,7 @@ Then install the folder (with `plugin.toml`, `settings.schema.json`, `dist/plugi
 ## Known host limits
 
 - OpenIDEA's semantic highlighting (e.g. rust-analyzer) paints over plugin bracket text colors, so brackets also get a faint tint (`bracketTintOpacity`, 14–16% in the comfort presets). IntelliJ's Rainbow Brackets has no tint.
+- After OpenIDEA starts or reclaims an idle plugin, the plugin learns the caret only from the next editor event (activation has no caret), so a huge file deep below the top is colored on the first caret move.
 - Backgrounds cover each line's text height only, so stacked indent tints show thin gaps between lines.
 
 ## 0.10
