@@ -74,7 +74,7 @@ pub const PRESETS: &[(&str, &str, &[(&str, &str)])] = &[
             ("indentsPalette", "indent-rainbow"),
             ("indentStyle", "block"),
             ("indentOpacity", "12"),
-            ("colors", "10"),
+            ("colors", "15"),
             ("scopeStyle", "highlight"),
             ("scopeOpacity", "8"),
             ("variablesColorMode", "hash"),

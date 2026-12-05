@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.12.2
+- Brackets and indents get 15 distinct depth colors by default (`colors` up to 32).
+- Levels past the palette are derived from the palette's own tones (`generatorHue = palette`), so calm presets stay calm.
+- The preview sample covers every setting: 15-deep nesting, brackets in strings and comments, a misaligned indent, an unmatched bracket, JSX tags.
+
 ## 0.12.1
 - Shorter README, AGENTS.md, CI and tag-driven release workflows.
 

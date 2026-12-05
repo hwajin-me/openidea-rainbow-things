@@ -130,7 +130,7 @@ impl Settings {
         let custom = s_str("customColors", "");
         let base = s_str("palette", DEFAULT_PALETTE);
         let generated = || {
-            palette::generate(&s_str("generatorHue", "random"), &s_str("generatorLuminosity", "auto"), 12)
+            palette::generate(&s_str("generatorHue", "palette"), &s_str("generatorLuminosity", "auto"), 12)
         };
         let named = |name: &str| if name == "generated" { generated() } else { resolve(name, &custom) };
         let pick = |key: &str| {
@@ -163,7 +163,7 @@ impl Settings {
             } else {
                 0
             },
-            colors: s_num("colors", 6.0, 1.0, 16.0) as usize,
+            colors: s_num("colors", 15.0, 1.0, 32.0) as usize,
             skip: Skip { comments: s_bool("skipComments", true), strings: s_bool("skipStrings", true) },
             max_file_chars: s_num("maxFileSize", 50_000_000.0, 1_000.0, 200_000_000.0) as usize,
             light_darken: s_num("lightThemeDarken", 35.0, 0.0, 90.0) as u32,
@@ -264,7 +264,9 @@ impl Settings {
         // More colors than the palette has: the rest come from the color
         // generator instead of wrapping around (Rainbow Brackets' behavior).
         if s.colors > s.bracket_palette.len() {
-            let extra = palette::generate(&s_str("generatorHue", "random"), &s_str("generatorLuminosity", "auto"), s.colors - s.bracket_palette.len());
+            let n = s.colors - s.bracket_palette.len();
+            let hue = s_str("generatorHue", "palette");
+            let extra = if hue == "palette" { palette::extend_from(&s.bracket_palette, n) } else { palette::generate(&hue, &s_str("generatorLuminosity", "auto"), n) };
             s.bracket_palette.extend(extra);
         }
         s.fingerprint = palette::hash(&format!("{s:?}")) | 1;

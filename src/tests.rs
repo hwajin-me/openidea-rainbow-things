@@ -501,13 +501,13 @@ fn presets_fill_defaults_but_user_values_win() {
     assert!(!s.variables, "minimal turns variables off");
     assert!(s.indent_line);
     assert_eq!(s.indent_opacity, 40);
-    assert_eq!(s.bracket_palette, resolve("soft", ""));
+    assert!(s.bracket_palette.starts_with(&resolve("soft", "")));
     mock.set_setting("variables", "false");
     mock.set_setting("palette", "\"vivid\"");
     mock.set_setting("indentOpacity", "55");
     plugin.settings = None;
     let s = plugin.settings();
-    assert_eq!(s.bracket_palette, resolve("vivid", ""), "a hand-picked value wins");
+    assert!(s.bracket_palette.starts_with(&resolve("vivid", "")), "a hand-picked value wins");
     assert_eq!(s.indent_opacity, 55);
     for name in presets::names() {
         for (k, v) in presets::PRESETS.iter().find(|p| p.0 == name).unwrap().2 {
@@ -899,4 +899,24 @@ fn language_names_disable_and_generator_extends_palette() {
     assert!(s.disabled_ext.iter().any(|e| e == "kt") && s.disabled_ext.iter().any(|e| e == "kts") && s.disabled_ext.iter().any(|e| e == "rs"));
     assert_eq!(s.bracket_palette.len(), 8);
     assert_ne!(s.bracket_palette[3], s.bracket_palette[0]);
+}
+
+#[test]
+fn fifteen_depths_get_distinct_colors() {
+    let (_mock, mut plugin) = install_and_activate();
+    plugin.settings = None;
+    let s = plugin.settings();
+    assert_eq!(s.colors, 15);
+    let pal = &s.bracket_palette;
+    assert!(pal.len() >= 15);
+    let mut seen = std::collections::HashSet::new();
+    for d in 0..15 {
+        assert!(seen.insert(crate::palette::color_for_depth(pal, s.colors, d).to_string()), "depth {d} repeats");
+    }
+    // 15 levels in one line all colored, the 16th wraps to the first color.
+    let text = format!("{}{}", "(".repeat(16), ")".repeat(16));
+    let scanned = crate::scanner::scan(&text, &crate::scanner::Lang::for_path("a.ts"), s.skip);
+    let run = crate::scanner::scan_brackets_range(&scanned, s.kinds_for("a.ts"), 0, text.len(), 0, &[], true);
+    assert_eq!(run.brackets.iter().map(|b| b.depth).max(), Some(15));
+    assert_eq!(crate::palette::color_for_depth(pal, s.colors, 15), crate::palette::color_for_depth(pal, s.colors, 0));
 }

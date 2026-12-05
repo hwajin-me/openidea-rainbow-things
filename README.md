@@ -7,7 +7,7 @@ Inspired by the IntelliJ plugins [Rainbow Brackets](https://plugins.jetbrains.co
 
 | Area | What you get |
 |---|---|
-| Brackets | `()` `[]` `{}` and generic `<>` colored by depth; strings, comments and `a<b` comparisons skipped; unmatched brackets flagged; per-kind palettes; skip first level |
+| Brackets | `()` `[]` `{}` and generic `<>` colored by depth (15 distinct levels, up to 32); strings, comments and `a<b` comparisons skipped; unmatched brackets flagged; per-kind palettes; skip first level |
 | Lambdas | `=>` / `->`, Rust `\|a\|` closures, `fn` / `fun` / `func` / `function` literals colored at their depth (auto per language) |
 | Indents | Rainbow blocks or one-column guides, wrong-indent highlight, current indent guide, ignore-line prefixes |
 | Variables | Stable per-name colors; names used close together never share a color |

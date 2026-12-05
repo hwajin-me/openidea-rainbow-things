@@ -30,6 +30,12 @@ function render(user: User, orders: Map<string, Order[]>) {
     }
     return { ok: ((count + 1) * 2) > [0][0] };
 }
+// 15 nesting levels, one color each:
+const deep = f(((((((((((((((1)))))))))))))));
+// Brackets in strings and comments stay plain: "( [ {" /* ) ] } */
+   const misaligned = 1; // indent that is not a multiple of indentWidth
+const unmatched = [1, 2);
+const view = <div className="a"><span>{(x) => <b>{x}</b>}</span></div>;
 "#;
 
 const KOTLIN: &str = r#"// Rainbow Things preview: change settings, this file updates.

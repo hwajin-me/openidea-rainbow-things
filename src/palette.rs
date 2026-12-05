@@ -168,6 +168,33 @@ pub fn hue(color: &str) -> f32 {
     h * 60.0
 }
 
+/// `color` with its hue turned by `deg`, saturation and lightness kept.
+pub fn shift_hue(color: &str, deg: f32) -> String {
+    let (r, g, b) = rgb(color);
+    let (r, g, b) = (r as f32 / 255.0, g as f32 / 255.0, b as f32 / 255.0);
+    let (max, min) = (r.max(g).max(b), r.min(g).min(b));
+    let l = (max + min) / 2.0;
+    let d = max - min;
+    let s = if d == 0.0 { 0.0 } else { d / (1.0 - (2.0 * l - 1.0).abs()) };
+    hsl((hue(color) + deg).rem_euclid(360.0), s.min(1.0), l)
+}
+
+/// `n` more colors in the palette's own tones: each level past the palette
+/// repeats an earlier color with its hue turned, so deep levels stay
+/// distinct without brighter or harsher colors.
+pub fn extend_from(palette: &[String], n: usize) -> Vec<String> {
+    let len = palette.len().max(1);
+    let step = 360.0 / len as f32;
+    (0..n)
+        .map(|i| {
+            let round = i / len + 1;
+            // Half a step, then a quarter, three quarters, ...
+            let frac = [0.5, 0.25, 0.75, 0.125, 0.625, 0.375, 0.875][(round - 1) % 7];
+            palette.get(i % len).map_or_else(|| distinct(i, 0.55, 0.65), |c| shift_hue(c, step * frac))
+        })
+        .collect()
+}
+
 pub fn distinct(i: usize, saturation: f32, lightness: f32) -> String {
     hsl((i as f32 * 137.508) % 360.0, saturation, lightness)
 }

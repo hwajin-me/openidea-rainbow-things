@@ -63,9 +63,10 @@
     "generatorHue": {
       "type": "string",
       "title": "Generated palette hue",
-      "description": "For palette 'generated' (Rainbow Brackets' color generator).",
-      "default": "random",
+      "description": "How levels past the palette are colored: 'palette' turns the palette's own colors (keeps presets calm); the others are Rainbow Brackets' color generator. Also used by palette 'generated'.",
+      "default": "palette",
       "enum": [
+        "palette",
         "random",
         "red",
         "orange",
@@ -93,11 +94,11 @@
     },
     "colors": {
       "type": "integer",
-      "title": "Bracket/indent color count",
-      "description": "How many palette colors nesting levels cycle through. Past the palette's length, extra levels come from the color generator (generatorHue / generatorLuminosity) instead of repeating.",
-      "default": 6,
+      "title": "Bracket/indent depth colors",
+      "description": "Distinct colors for nesting levels (default 15). Past the palette's length, extra levels are derived from the palette's own tones (generatorHue = palette) or come from the color generator.",
+      "default": 15,
       "minimum": 1,
-      "maximum": 16,
+      "maximum": 32,
       "group": "1. Colors"
     },
     "lightThemeDarken": {
