@@ -1,5 +1,10 @@
 use super::*;
 
+mod context;
+mod lookup;
+use context::*;
+pub(crate) use lookup::*;
+
 /// The kinds of bracket the plugin colors.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct Kinds {
@@ -33,58 +38,6 @@ pub(crate) const ANON_FN: u8 = 2;
 pub(crate) const ANON_FUN: u8 = 4;
 /// `func (` not starting a line (Go function literals).
 pub(crate) const ANON_FUNC: u8 = 8;
-
-fn ident_byte(b: u8) -> bool {
-    b.is_ascii_alphanumeric() || b == b'_' || b == b'$'
-}
-
-/// The last non-blank byte before `i` on the same line, if any.
-fn prev_nonblank(bytes: &[u8], i: usize) -> Option<usize> {
-    let mut j = i;
-    while j > 0 {
-        j -= 1;
-        match bytes[j] {
-            b' ' | b'\t' => continue,
-            b'\n' | b'\r' => return None,
-            _ => return Some(j),
-        }
-    }
-    None
-}
-
-fn next_nonblank(bytes: &[u8], mut i: usize) -> Option<u8> {
-    while i < bytes.len() && matches!(bytes[i], b' ' | b'\t') {
-        i += 1;
-    }
-    bytes.get(i).copied()
-}
-
-/// PHP: `=>` of an arrow function (`fn(...) =>`, `fn($x): int =>`), not
-/// an array key: an `fn` keyword earlier in the same statement on this line.
-fn php_arrow_fn(bytes: &[u8], eq: usize) -> bool {
-    let start = bytes[..eq].iter().rposition(|&b| matches!(b, b'\n' | b';' | b'[' | b',')).map_or(0, |k| k + 1);
-    let seg = &bytes[start..eq];
-    seg.windows(2).enumerate().any(|(k, w)| {
-        w == b"fn"
-            && (k == 0 || !ident_byte(seg[k - 1]))
-            && next_nonblank(seg, k + 2) == Some(b'(')
-    })
-}
-
-/// A closure's opening `|`: after `(`, `,`, `=`, `{`, `;`, `:` or the words
-/// `move` / `return` (Rust) and `do` (Ruby blocks).
-fn closure_start(bytes: &[u8], i: usize) -> bool {
-    let Some(j) = prev_nonblank(bytes, i) else { return true };
-    if matches!(bytes[j], b'(' | b',' | b'=' | b'{' | b';' | b':' | b'[') {
-        return !(bytes[j] == b'=' && j > 0 && matches!(bytes[j - 1], b'=' | b'!' | b'<' | b'>'));
-    }
-    let end = j + 1;
-    let mut k = end;
-    while k > 0 && ident_byte(bytes[k - 1]) {
-        k -= 1;
-    }
-    matches!(&bytes[k..end], b"move" | b"return" | b"do")
-}
 
 impl Default for Kinds {
     fn default() -> Self {
@@ -380,75 +333,4 @@ pub(crate) fn scan_brackets_from(s: &Scanned, kinds: Kinds, span: std::ops::Rang
 #[cfg(test)]
 pub(crate) fn scan_brackets(text: &str) -> Vec<Bracket> {
     scan_brackets_in(&scan(text, &Lang::C_LIKE, Skip::default()), Kinds::default())
-}
-
-/// The bracket under or just before the caret, as an index.
-/// The innermost matched pair enclosing (or touching) `line:col`, as the
-/// opening bracket's index.
-pub(crate) fn scope_at(brackets: &[Bracket], line: u32, col: u32) -> Option<usize> {
-    let at = (line, col);
-    let key = |b: &Bracket| (b.range.start.line, b.range.start.character);
-    let i = brackets.partition_point(|b| key(b) <= at).checked_sub(1)?;
-    let best = enclosing_at(brackets, i, at);
-    // At adjacent pairs' shared boundary the earlier pair wins equal depths.
-    if key(&brackets[i]) == at && i > 0 {
-        let previous = enclosing_at(brackets, i - 1, at);
-        if let Some(previous) = previous
-            && best.is_none_or(|best| brackets[previous].depth >= brackets[best].depth) {
-            return Some(previous);
-        }
-    }
-    best
-}
-
-/// Follow only matched scope ancestors, skipping arbitrarily many siblings.
-fn enclosing_at(brackets: &[Bracket], i: usize, at: (u32, u32)) -> Option<usize> {
-    let mut candidate = Some(i);
-    while let Some(i) = candidate {
-        let b = &brackets[i];
-        if let Some(p) = b.partner.filter(|p| *p > i) {
-            let end = brackets[p].range.end;
-            if at <= (end.line, end.character) { return Some(i); }
-        }
-        candidate = (b.scope_parent != u32::MAX).then_some(b.scope_parent as usize);
-    }
-    None
-}
-
-/// Find the bracket at the caret or immediately to its left.
-pub(crate) fn bracket_at(brackets: &[Bracket], line: u32, col: u32) -> Option<usize> {
-    let hit = |c: u32| {
-        let i = brackets.partition_point(|b| (b.range.start.line, b.range.start.character) < (line, c));
-        brackets.get(i).filter(|b| b.ch != NOT_A_BRACKET && (b.range.start.line, b.range.start.character) == (line, c)).map(|_| i)
-    };
-    hit(col).or_else(|| col.checked_sub(1).and_then(hit))
-}
-
-#[cfg(test)]
-mod lookup_tests {
-    use super::*;
-
-    #[test]
-    fn binary_scope_lookup_matches_linear_reference() {
-        let alphabet = b"()[]<>x";
-        for mut value in 0..alphabet.len().pow(4) {
-            let mut text = String::new();
-            for _ in 0..4 {
-                text.push(alphabet[value % alphabet.len()] as char);
-                value /= alphabet.len();
-            }
-            let brackets = scan_brackets(&text);
-            for col in 0..=text.len() as u32 {
-                let mut best: Option<usize> = None;
-                for (i, b) in brackets.iter().enumerate() {
-                    let Some(p) = b.partner.filter(|p| *p > i) else { continue };
-                    if b.range.start.character <= col && col <= brackets[p].range.end.character
-                        && best.is_none_or(|o| brackets[o].depth < b.depth) {
-                        best = Some(i);
-                    }
-                }
-                assert_eq!(scope_at(&brackets, 0, col), best, "{text:?} at {col}");
-            }
-        }
-    }
 }

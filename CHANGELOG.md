@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.12.19
+
+- Refactor: publishing and syntax marks moved out of `lib.rs`; brackets, lexer and settings split into focused submodules. No behavior change.
+
 ## 0.12.18
 
 - Refactor: event handling moved to `src/events.rs`; `huge` split into `huge/{mod,checkpoints,tests}.rs`. No behavior change.

@@ -6,6 +6,11 @@ use crate::palette::{self, color_for_depth, is_hex, resolve};
 use crate::{presets, scanner};
 use crate::scanner::{Bracket, Kinds, Skip};
 
+mod languages;
+mod read;
+use languages::*;
+use read::*;
+
 /// The editor's keyword, function, string and number colors (IntelliJ-like
 /// dark theme), which variable colors stay away from.
 pub(crate) const AVOID_DEFAULT: &str = "#cf8e6d, #56a8f5, #6aab73, #2aacb8";
@@ -146,39 +151,6 @@ pub(crate) struct Settings {
 thread_local! {
     /// The active preset while settings load.
     static PRESET: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
-}
-
-/// The preset's value for a setting the user left unset or at its default.
-fn preset_value(key: &str) -> Option<&'static str> {
-    PRESET.with(|p| presets::value(&p.borrow(), key))
-}
-
-fn s_bool(key: &str, default: bool) -> bool {
-    match host::setting_bool(key) {
-        Some(v) if v != default => v,
-        _ => preset_value(key).map_or(default, |v| v == "true"),
-    }
-}
-
-fn s_num(key: &str, default: f64, min: f64, max: f64) -> f64 {
-    let v = match host::setting_number(key) {
-        Some(v) if v.round() != default.round() => v,
-        _ => preset_value(key).and_then(|v| v.parse().ok()).unwrap_or(default),
-    };
-    v.round().clamp(min, max)
-}
-
-fn s_str(key: &str, default: &str) -> String {
-    match host::setting_string(key).filter(|s| !s.trim().is_empty()) {
-        Some(v) if v != default => v,
-        _ => preset_value(key).unwrap_or(default).into(),
-    }
-}
-
-/// A hex color setting; empty or invalid means `None`.
-fn s_color(key: &str, default: &str) -> Option<String> {
-    let v = s_str(key, default);
-    is_hex(&v).then(|| v[..7].to_ascii_lowercase())
 }
 
 impl Settings {
@@ -413,28 +385,3 @@ impl Settings {
     }
 }
 
-
-/// A language name in an exclusion list stands for its extensions
-/// (Rainbow Brackets accepts names or extensions); anything else is an
-/// extension already.
-fn language_extensions(name: String) -> Vec<String> {
-    let exts: &[&str] = match name.as_str() {
-        "kotlin" => &["kt", "kts"],
-        "rust" => &["rs"],
-        "python" => &["py", "pyi", "pyw"],
-        "javascript" => &["js", "jsx", "mjs", "cjs"],
-        "typescript" => &["ts", "tsx", "mts", "cts"],
-        "csharp" | "c#" => &["cs"],
-        "cpp" | "c++" => &["cpp", "cc", "cxx", "hpp", "hh", "hxx"],
-        "c" => &["c", "h"],
-        "ruby" => &["rb"],
-        "yaml" => &["yml", "yaml"],
-        "markdown" => &["md"],
-        "html" => &["html", "htm"],
-        "shell" | "bash" => &["sh", "bash", "zsh"],
-        "scala" => &["scala", "sc"],
-        "golang" => &["go"],
-        _ => return vec![name],
-    };
-    exts.iter().map(|e| e.to_string()).collect()
-}
