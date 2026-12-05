@@ -528,6 +528,38 @@
       "maximum": 100,
       "group": "3. Caret pair & current block"
     },
+    "blockFill": {
+      "type": "string",
+      "title": "Block fill",
+      "description": "Tint the inside of { } blocks with the block's depth color. current: the innermost { } block around the caret. all: every block, each tinting only its own region (its inside minus nested blocks), so nested fills never stack. Needs curly brackets on.",
+      "enum": ["none", "current", "all"],
+      "default": "none",
+      "group": "3. Caret pair & current block"
+    },
+    "blockFillOpacity": {
+      "type": "integer",
+      "title": "Block fill opacity (%)",
+      "default": 8,
+      "minimum": 1,
+      "maximum": 100,
+      "group": "3. Caret pair & current block"
+    },
+    "blockBorder": {
+      "type": "string",
+      "title": "Block border",
+      "description": "Border lines on { } blocks in the block's depth color: a bar down the block's column on its inner lines (decorations have no box style). current: the innermost { } block around the caret, with underlined braces. all: every block (bars only).",
+      "enum": ["none", "current", "all"],
+      "default": "none",
+      "group": "3. Caret pair & current block"
+    },
+    "blockBorderOpacity": {
+      "type": "integer",
+      "title": "Block border opacity (%)",
+      "default": 35,
+      "minimum": 5,
+      "maximum": 100,
+      "group": "3. Caret pair & current block"
+    },
     "indents": {
       "type": "boolean",
       "title": "Rainbow indentation",
@@ -800,10 +832,18 @@
       "default": true,
       "group": "5. Variables & parameters"
     },
+    "variablesBackgroundMode": {
+      "type": "string",
+      "title": "Variable backgrounds",
+      "description": "none: text colors only. selected: text colors, plus a background tint on every occurrence of the variable under the caret (follows the caret). all: every variable gets a background tint instead of a text color.",
+      "enum": ["none", "selected", "all"],
+      "default": "none",
+      "group": "5. Variables & parameters"
+    },
     "variablesBackground": {
       "type": "boolean",
-      "title": "Variables as background",
-      "description": "Tint the background instead of coloring the text.",
+      "title": "Variables as background (old)",
+      "description": "Replaced by Variable backgrounds. When on and Variable backgrounds is none, it still means all.",
       "default": false,
       "group": "5. Variables & parameters"
     },

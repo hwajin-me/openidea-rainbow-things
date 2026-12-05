@@ -402,7 +402,8 @@ fn long_lines_span_follows_the_caret_and_scrolled_ranges() {
 fn bench_all_features() {
     let (mock, mut plugin) = install_and_activate();
     for (k, v) in [
-        ("preset", "none"), ("maxFileSize", "100000000"), ("variablesBackground", "true"),
+        ("preset", "none"), ("maxFileSize", "100000000"), ("variablesBackgroundMode", "all"),
+        ("blockFill", "all"), ("blockBorder", "all"),
         ("bracketBackgroundOpacity", "35"), ("fallbackBackgroundOpacity", "25"), ("angleBracketsMode", "all"),
         ("indentOpacity", "20"), ("indentCurrentOpacity", "40"), ("indentErrorOpacity", "50"),
         ("scopeStyle", "highlight+border"), ("caretMatchStyle", "inverse"),

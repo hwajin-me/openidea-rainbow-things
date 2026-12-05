@@ -10,6 +10,7 @@
 //!
 //! Both read one per-file scan, keyed by the editor's buffer version.
 
+mod blocks;
 mod commands;
 mod events;
 mod marks;
@@ -113,9 +114,12 @@ impl RainbowThings {
     /// Re-publish when the caret settles on a different bracket.
     fn caret_moved(&mut self, path: &str, line: u32, col: u32) {
         let settings = self.current_settings();
-        let huge = self.files.get(path).is_some_and(|s| s.huge.is_some());
+        // A long file's static items are windowed around the caret, so its
+        // window must follow even when no caret feature is on.
+        let windowed = self.files.get(path).is_some_and(|s| s.huge.is_some() || s.line_count() > 2 * WINDOW_LINES);
         let indent_follows = settings.indents && settings.indent_current > 0;
-        if !huge && !indent_follows && (!settings.brackets || !(settings.match_caret || settings.scope)) {
+        let extras = settings.caret_extras();
+        if !windowed && !indent_follows && !extras && (!settings.brackets || !(settings.match_caret || settings.scope)) {
             return;
         }
         if !self.files.contains_key(path) {
@@ -154,6 +158,7 @@ impl RainbowThings {
         if !rebuilt
             && !shift
             && settings.indent_current == 0
+            && !extras
             && now == state.caret
             && scope == state.scope
             && state.published_marked == self.marked.contains(path)

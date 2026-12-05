@@ -1,11 +1,15 @@
 //! Styled decorations for static content, indentation and caret scopes.
 
-use openidea_plugin::{DecorationColors, Range, StyledDecoration};
+use openidea_plugin::{DecorationColors, Position, Range, StyledDecoration};
 
 use crate::palette::{self, color_for_depth, contrast_text, with_alpha};
 use crate::{scanner, FileState, RainbowThings, MAX_ITEMS};
 use crate::huge::window_around;
-use crate::settings::Settings;
+use crate::settings::{Reach, Settings};
+use crate::state::VAR_BG_OPACITY;
+
+/// Most occurrences of the caret's variable tinted at once (nearest first).
+const SELECTED_CAP: usize = 2_000;
 
 /// Construct one styled foreground/background decoration.
 pub(crate) fn deco(range: Range, fg: Option<String>, bg: Option<String>) -> StyledDecoration {
@@ -56,23 +60,42 @@ impl RainbowThings {
             + state.indents.len()
             + if bracket_items { state.brackets.len() + state.arrows.len() } else { 0 }
             + if forced { state.words.len() } else { 0 }
-            + state.doc_words.len();
+            + state.doc_words.len()
+            + Self::block_count(settings, state, None);
         // Large files: the editor slows down with tens of thousands of
         // backgrounds, so only lines around the caret get them. The window
         // is applied before any item is built or cloned.
-        let window = (total > WINDOW_THRESHOLD).then(|| Self::fit_window(state, bracket_items));
+        let window = (total > WINDOW_THRESHOLD).then(|| Self::fit_window(settings, state, bracket_items));
         let mut items = Self::all_static(settings, state, marked, forced, window);
         items.truncate(MAX_ITEMS - 16);
         items
     }
 
+    /// Static block items (every block's fill and border bars) within lines
+    /// `lo..=hi`, or the whole scan; bars are counted as an upper bound.
+    fn block_count(settings: &Settings, state: &FileState, lines: Option<(u32, u32)>) -> usize {
+        let b = &state.blocks;
+        let fill = match lines {
+            _ if settings.block_fill != Reach::All => 0,
+            Some((lo, hi)) => b.fill_in(lo, hi).len(),
+            None => b.fill.len(),
+        };
+        let bars = match lines {
+            _ if settings.block_border != Reach::All => 0,
+            Some((lo, hi)) => b.bars_in(lo, hi),
+            None => b.bar_lines,
+        };
+        fill + bars
+    }
+
     /// The state's window, narrowed around the caret until its items fit
     /// the host's per-file limit: a dense file then loses lines at both
     /// ends instead of everything below some point.
-    fn fit_window(state: &FileState, bracket_items: bool) -> (u32, u32) {
+    fn fit_window(settings: &Settings, state: &FileState, bracket_items: bool) -> (u32, u32) {
         let count = |lo: u32, hi: u32| {
             let n = |starts: &dyn Fn(u32) -> usize| starts(hi + 1) - starts(lo);
-            let mut c = n(&|l| state.indents.partition_point(|b| b.range.start.line < l))
+            let mut c = Self::block_count(settings, state, Some((lo, hi)))
+                + n(&|l| state.indents.partition_point(|b| b.range.start.line < l))
                 + n(&|l| state.backgrounds.partition_point(|b| b.range.start.line < l))
                 + n(&|l| state.doc_words.partition_point(|(r, _)| r.start.line < l));
             if bracket_items {
@@ -147,6 +170,7 @@ impl RainbowThings {
             if items.len() >= MAX_ITEMS - 16 { return items; }
             items.push(cached_tint(&mut colors, *r, c, tint, true));
         }
+        Self::static_block_items(settings, state, (lo, hi), window.is_some(), &mut colors, &mut items);
         let from = window.map_or(0, |(lo, _)| state.indents.partition_point(|b| b.range.start.line < lo));
         for b in &state.indents[from..] {
             if window.is_some_and(|(_, hi)| b.range.start.line > hi) {
@@ -174,6 +198,41 @@ impl RainbowThings {
         items
     }
 
+    /// Every `{}` block's own fill region and border bars within lines
+    /// `lo..=hi` (clipped to them when `clip`), in the block's depth color.
+    fn static_block_items<'a>(
+        settings: &'a Settings,
+        state: &FileState,
+        (lo, hi): (u32, u32),
+        clip: bool,
+        colors: &mut std::collections::HashMap<(&'a str, u32), (String, String)>,
+        items: &mut Vec<StyledDecoration>,
+    ) {
+        let blocks = &state.blocks;
+        let color = |i: u32| state.brackets.get(i as usize).filter(|b| settings.colored(b)).map(|b| settings.bracket_color_ref(b));
+        if settings.block_fill == Reach::All {
+            for (r, k) in &blocks.fill[blocks.fill_in(lo, hi)] {
+                let Some(c) = color(blocks.list[*k as usize].color) else { continue };
+                let mut r = *r;
+                if clip {
+                    // A segment can span far beyond the window.
+                    r.start = r.start.max(Position::new(lo, 0));
+                    r.end = r.end.min(Position::new(hi.saturating_add(1), 0));
+                }
+                if items.len() >= MAX_ITEMS - 16 { return; }
+                items.push(cached_tint(colors, r, c, settings.block_fill_opacity, false));
+            }
+        }
+        if settings.block_border == Reach::All {
+            for k in blocks.overlapping(lo, hi) {
+                let b = &blocks.list[k];
+                let Some(c) = color(b.color) else { continue };
+                if items.len() >= MAX_ITEMS - 16 { return; }
+                Self::border_items(state, b.open, b.close, c, settings.block_border_opacity, false, (lo, hi), items);
+            }
+        }
+    }
+
     /// Build the styled decoration for one indent block.
     pub(crate) fn indent_item(settings: &Settings, b: &scanner::IndentBlock) -> StyledDecoration {
         let bg = match (&settings.indent_error, b.partial) {
@@ -189,31 +248,33 @@ impl RainbowThings {
 
     /// A border around the scope: the pair gets a strong tint, a bar runs down
     /// the scope's column on every inner line, and both bracket lines are
-    /// underlined (decorations have no box style).
+    /// underlined (decorations have no box style). Bars are drawn on lines
+    /// `lo..=hi` only, as a scope can span the whole file. Shared by the
+    /// scope border and block borders.
+    #[allow(clippy::too_many_arguments)]
     fn border_items(
         state: &FileState,
-        open: &scanner::Bracket,
-        close: &scanner::Bracket,
+        open: Range,
+        close: Range,
         color: &str,
         strength: u32,
         underline: bool,
+        (lo, hi): (u32, u32),
         items: &mut Vec<StyledDecoration>,
     ) {
         let strong = with_alpha(color, strength);
-        for b in [open, close].into_iter().filter(|_| underline) {
-            let mut item = deco(b.range, None, Some(strong.clone()));
+        for r in [open, close].into_iter().filter(|r| underline && r.start != r.end) {
+            let mut item = deco(r, None, Some(strong.clone()));
             item.style = "underline".into();
             items.push(item);
         }
-        let (top, bottom) = (open.range.start.line, close.range.start.line);
+        let (top, bottom) = (open.start.line, close.start.line);
         if bottom <= top + 1 {
             return;
         }
         let close_lead = state.line_info(bottom).map_or(0, |l| l.0);
-        let col = close_lead.min(open.range.start.character);
-        // Only the lines around the caret: a scope can span the whole file.
-        let (lo, hi) = state.caret_pos.map_or((top, bottom), |(l, _)| window_around(l));
-        for line in (top + 1).max(lo)..bottom.min(hi) {
+        let col = close_lead.min(open.start.character);
+        for line in (top + 1).max(lo)..bottom.min(hi.saturating_add(1)) {
             let Some((lead, blank, _)) = state.line_info(line) else { break };
             if blank || lead <= col {
                 continue;
@@ -224,24 +285,69 @@ impl RainbowThings {
         }
     }
 
+    /// A tint over the inside of a pair (between `open` and `close`); shared
+    /// by the scope highlight and the current block fill.
+    fn fill_item(open: Range, close: Range, color: &str, opacity: u32, items: &mut Vec<StyledDecoration>) {
+        let range = Range { start: open.end, end: close.start };
+        if range.start < range.end {
+            items.push(deco(range, None, Some(with_alpha(color, opacity))));
+        }
+    }
+
+    /// The innermost `{}` block around the caret: its whole inside filled
+    /// and/or its border, in its depth color. O(log n) per caret move.
+    fn current_block_items(settings: &Settings, state: &FileState, items: &mut Vec<StyledDecoration>) {
+        if settings.block_fill != Reach::Caret && settings.block_border != Reach::Caret {
+            return;
+        }
+        let Some((line, col)) = state.caret_pos else { return };
+        let Some(b) = state.blocks.at(Position::new(line, col)).map(|k| &state.blocks.list[k]) else { return };
+        let Some(color) = state.brackets.get(b.color as usize).map(|br| settings.bracket_color_ref(br)) else { return };
+        if settings.block_fill == Reach::Caret {
+            Self::fill_item(b.open, b.close, color, settings.block_fill_opacity, items);
+        }
+        if settings.block_border == Reach::Caret {
+            Self::border_items(state, b.open, b.close, color, settings.block_border_opacity, true, window_around(line), items);
+        }
+    }
+
+    /// Background tints on every occurrence of the variable under the caret
+    /// (variable background mode `selected`); looked up in the index built
+    /// at scan time, so a caret move does no rescan.
+    fn selected_var_items(settings: &Settings, state: &FileState, items: &mut Vec<StyledDecoration>) {
+        if settings.var_bg != Reach::Caret {
+            return;
+        }
+        let Some((line, col)) = state.caret_pos else { return };
+        let sel = &state.var_sel;
+        let mut colors = std::collections::HashMap::new();
+        for &k in sel.selected(line, col, SELECTED_CAP) {
+            let (r, _, c) = &sel.at[k as usize];
+            items.push(cached_tint(&mut colors, *r, c, VAR_BG_OPACITY, false));
+        }
+    }
+
     /// Items that follow the caret: its bracket pair and the scope around it.
     pub(crate) fn caret_items(settings: &Settings, state: &FileState) -> Vec<StyledDecoration> {
         let mut items = Vec::new();
         Self::current_indent_items(settings, state, &mut items);
+        Self::selected_var_items(settings, state, &mut items);
         if !settings.brackets {
             return items;
         }
+        Self::current_block_items(settings, state, &mut items);
+        // Bars only on the lines around the caret.
+        let lines = state.caret_pos.map_or((0, u32::MAX), |(l, _)| window_around(l));
         if settings.scope
             && let Some(o) = state.scope
             && let Some(b) = state.brackets.get(o)
             && let Some(close) = b.partner.and_then(|p| state.brackets.get(p)) {
                 let color = settings.bracket_color(b);
-                let range = Range { start: b.range.end, end: close.range.start };
-                if settings.scope_fill && range.start != range.end {
-                    items.push(deco(range, None, Some(with_alpha(&color, settings.scope_opacity))));
+                if settings.scope_fill {
+                    Self::fill_item(b.range, close.range, &color, settings.scope_opacity, &mut items);
                 }
                 if settings.scope_border {
-                    Self::border_items(state, b, close, &color, settings.scope_border_strength, true, &mut items);
+                    Self::border_items(state, b.range, close.range, &color, settings.scope_border_strength, true, lines, &mut items);
                     if settings.scope_border_outer > 0 {
                         // The enclosing scopes' lines, fainter, nearest first.
                         let mut parent = b.scope_parent;
@@ -254,7 +360,7 @@ impl RainbowThings {
                             let Some(partner) = ob.partner else { continue };
                             let oc = &state.brackets[partner];
                             let c = settings.bracket_color(ob);
-                            Self::border_items(state, ob, oc, &c, settings.scope_border_outer, false, &mut items);
+                            Self::border_items(state, ob.range, oc.range, &c, settings.scope_border_outer, false, lines, &mut items);
                         }
                     }
                 }

@@ -24,6 +24,27 @@ pub(crate) const AVOID_DEFAULT: &str = "#cf8e6d, #56a8f5, #6aab73, #2aacb8";
 /// Default palette: the Rainbow Brackets (JetBrains) colors.
 pub(crate) const DEFAULT_PALETTE: &str = "jetbrains";
 
+/// How far a caret-following feature reaches: off, only what the caret is
+/// on (the selected variable, the current block), or everything.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum Reach {
+    #[default]
+    Off,
+    Caret,
+    All,
+}
+
+impl Reach {
+    /// `none` | `selected` / `current` | `all`; anything else is off.
+    pub(crate) fn parse(v: &str) -> Self {
+        match v {
+            "all" => Reach::All,
+            "selected" | "current" => Reach::Caret,
+            _ => Reach::Off,
+        }
+    }
+}
+
 /// Resolved feature settings and palettes for a scan.
 #[derive(Clone, Debug)]
 pub(crate) struct Settings {
@@ -131,8 +152,17 @@ pub(crate) struct Settings {
     pub(crate) var_avoid: Vec<String>,
     /// Minimum hue distance in degrees from `var_avoid`.
     pub(crate) var_avoid_hue: f32,
-    /// Draw identifier backgrounds instead of syntax colors.
-    pub(crate) var_background: bool,
+    /// Variable backgrounds: none, the caret's variable (caret set) or every
+    /// variable (instead of text colors).
+    pub(crate) var_bg: Reach,
+    /// Tint inside `{}` blocks: none, the caret's block or every block.
+    pub(crate) block_fill: Reach,
+    /// Opacity of block fills.
+    pub(crate) block_fill_opacity: u32,
+    /// Border lines on `{}` blocks: none, the caret's block or every block.
+    pub(crate) block_border: Reach,
+    /// Opacity of block border lines.
+    pub(crate) block_border_opacity: u32,
     /// Per-kind palettes (Rainbow Brackets' separate round/square/squiggly/angle colors).
     pub(crate) kind_palettes: [Option<Vec<String>>; 4],
     /// Leave depth-0 brackets uncolored.
@@ -306,7 +336,15 @@ impl Settings {
             var_doc_tint: s_num("variablesDocTint", 45.0, 0.0, 100.0) as u32,
             var_avoid: s_str("variablesAvoidColors", AVOID_DEFAULT).split(',').map(|c| c.trim().to_ascii_lowercase()).filter(|c| palette::is_hex(c)).collect(),
             var_avoid_hue: s_num("variablesAvoidHue", 22.0, 0.0, 60.0) as f32,
-            var_background: s_bool("variablesBackground", false),
+            var_bg: match Reach::parse(&s_str("variablesBackgroundMode", "none")) {
+                // The old switch still means "all" until a mode is picked.
+                Reach::Off if s_bool("variablesBackground", false) => Reach::All,
+                mode => mode,
+            },
+            block_fill: Reach::parse(&s_str("blockFill", "none")),
+            block_fill_opacity: s_num("blockFillOpacity", 8.0, 1.0, 100.0) as u32,
+            block_border: Reach::parse(&s_str("blockBorder", "none")),
+            block_border_opacity: s_num("blockBorderOpacity", 35.0, 5.0, 100.0) as u32,
         };
         // More colors than the palette has: the rest come from the color
         // generator instead of wrapping around (Rainbow Brackets' behavior).
@@ -318,6 +356,18 @@ impl Settings {
         }
         s.fingerprint = palette::hash(&format!("{s:?}")) | 1;
         s
+    }
+
+    /// Whether a caret move can change the caret set beyond the bracket
+    /// pair and scope (selected variable, current block).
+    pub(crate) fn caret_extras(&self) -> bool {
+        self.var_bg == Reach::Caret
+            || self.blocks() && (self.block_fill == Reach::Caret || self.block_border == Reach::Caret)
+    }
+
+    /// Whether `{}` block regions are needed at all.
+    pub(crate) fn blocks(&self) -> bool {
+        self.brackets && self.kinds.curly && (self.block_fill != Reach::Off || self.block_border != Reach::Off)
     }
 
     /// Resolve the palette color for a bracket and its depth.

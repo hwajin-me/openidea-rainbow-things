@@ -8,9 +8,13 @@ use crate::huge::{span_around, walk, window_around, Huge, CHECKPOINT_LINES, HUGE
 use crate::palette::{color_for_depth, with_alpha};
 use crate::render::deco;
 use crate::scanner::{self, Bracket, Lang};
-use crate::settings::Settings;
+use crate::blocks::Blocks;
+use crate::settings::{Reach, Settings};
 use crate::words::{arrow_words, color_words};
 use crate::RainbowThings;
+
+/// Background opacity of variables drawn as backgrounds.
+pub(crate) const VAR_BG_OPACITY: u32 = 30;
 
 /// What a file's last scan left behind.
 #[derive(Default)]
@@ -51,6 +55,58 @@ pub(super) struct FileState {
     pub(super) huge: Option<Box<Huge>>,
     /// Per line: leading whitespace width (UTF-16) and whether it is blank.
     pub(super) lines: Vec<(u32, bool, u32)>,
+    /// `{}` blocks and their fill regions, when block fills or borders are on.
+    pub(super) blocks: Blocks,
+    /// Code variables by name, when only the caret's variable gets a background.
+    pub(super) var_sel: SelWords,
+}
+
+/// Colored code words with a per-name id, so the caret's variable finds
+/// all its occurrences without a rescan.
+#[derive(Default)]
+pub(super) struct SelWords {
+    /// Range, name id and color, sorted by position.
+    pub(super) at: Vec<(Range, u32, Rc<String>)>,
+    /// Indices into `at`, sorted by name id, then by position.
+    pub(super) by_name: Vec<u32>,
+}
+
+impl SelWords {
+    /// Index the colored code words by name (looked up in the sorted `occ`).
+    fn build(occ: &[scanner::WordOccurrence], code: &[(Range, Rc<String>)]) -> Self {
+        let key = |r: &Range| (r.start.line, r.start.character);
+        let mut ids: std::collections::HashMap<&str, u32, crate::words::FastHash> = Default::default();
+        let mut at: Vec<(Range, u32, Rc<String>)> = code
+            .iter()
+            .filter_map(|(r, c)| {
+                let w = occ.binary_search_by_key(&key(r), |w| key(&w.range)).ok()?;
+                let next = ids.len() as u32;
+                Some((*r, *ids.entry(occ[w].text).or_insert(next), c.clone()))
+            })
+            .collect();
+        at.sort_by_key(|(r, _, _)| key(r));
+        let mut by_name: Vec<u32> = (0..at.len() as u32).collect();
+        by_name.sort_by_key(|&i| at[i as usize].1);
+        SelWords { at, by_name }
+    }
+
+    /// Occurrences of the variable under (or just before) the caret, at most
+    /// `cap` of them, nearest the caret first in position order.
+    pub(super) fn selected(&self, line: u32, col: u32, cap: usize) -> &[u32] {
+        let i = self.at.partition_point(|(r, _, _)| (r.start.line, r.start.character) <= (line, col));
+        let Some(i) = i.checked_sub(1) else { return &[] };
+        let (r, id, _) = &self.at[i];
+        if r.end.line != line || col > r.end.character {
+            return &[];
+        }
+        let from = self.by_name.partition_point(|&k| self.at[k as usize].1 < *id);
+        let to = self.by_name.partition_point(|&k| self.at[k as usize].1 <= *id);
+        let group = &self.by_name[from..to];
+        // Too many: the ones around the caret's occurrence.
+        let me = group.partition_point(|&k| (k as usize) < i);
+        let lo = me.saturating_sub(cap / 2).min(group.len().saturating_sub(cap));
+        &group[lo..(lo + cap).min(group.len())]
+    }
 }
 
 /// A fast hash of a whole text (8 bytes per step), to skip rescans.
@@ -178,6 +234,11 @@ impl FileState {
         }
     }
 
+    /// The end of `line` (UTF-16 column), or its start when unknown.
+    pub(super) fn line_end(&self, line: u32) -> Position {
+        Position::new(line, self.line_info(line).map_or(0, |l| l.2))
+    }
+
     /// Return the document line count in either scan mode.
     pub(super) fn line_count(&self) -> u32 {
         self.huge.as_ref().map_or(self.lines.len() as u32, |h| h.lines())
@@ -190,6 +251,7 @@ struct WordSinks<'a> {
     words: &'a mut Vec<(Range, Rc<String>)>,
     doc_words: &'a mut Vec<(Range, Rc<String>)>,
     backgrounds: &'a mut Vec<StyledDecoration>,
+    var_sel: &'a mut SelWords,
 }
 
 impl RainbowThings {
@@ -203,10 +265,14 @@ impl RainbowThings {
             colored.into_iter().partition(|(r, _)| docs.contains(&(r.start.line, r.start.character)))
         };
         *out.doc_words = doc;
-        if settings.var_background {
-            out.backgrounds.extend(code.into_iter().map(|(r, c)| deco(r, None, Some(with_alpha(&c, 30)))));
-        } else {
-            *out.words = code;
+        match settings.var_bg {
+            Reach::All => out.backgrounds.extend(code.into_iter().map(|(r, c)| deco(r, None, Some(with_alpha(&c, VAR_BG_OPACITY))))),
+            Reach::Caret => {
+                // Text colors stay; the caret set tints the selected name.
+                *out.var_sel = SelWords::build(occ, &code);
+                *out.words = code;
+            }
+            Reach::Off => *out.words = code,
         }
     }
 
@@ -253,6 +319,8 @@ impl RainbowThings {
         state.doc_words = Vec::new();
         state.backgrounds = Vec::new();
         state.indents = Vec::new();
+        state.blocks = Blocks::default();
+        state.var_sel = SelWords::default();
         let old_huge = state.huge.take();
         let ext = crate::settings::file_ext(path);
         let disabled = text.len() > settings.max_file_chars || settings.disabled_ext.contains(&ext);
@@ -335,7 +403,7 @@ impl RainbowThings {
         if settings.variables {
             let occ = scanner::words_with_docs(&scanned, 0, text.len(), 0, settings.var_docs);
             let colored = color_words(&settings, path, &occ, &tag_starts);
-            Self::store_words(&settings, WordSinks { words: &mut state.words, doc_words: &mut state.doc_words, backgrounds: &mut state.backgrounds }, &occ, colored);
+            Self::store_words(&settings, WordSinks { words: &mut state.words, doc_words: &mut state.doc_words, backgrounds: &mut state.backgrounds, var_sel: &mut state.var_sel }, &occ, colored);
         }
         if settings.tag_bg_opacity > 0 {
             // The editor's markup highlighting wins over plugin text colors
@@ -348,7 +416,19 @@ impl RainbowThings {
         state.words.sort_by_key(|(r, _)| (r.start.line, r.start.character));
         // Sorted by line too, so a render window binary-searches its start.
         state.backgrounds.sort_by_key(|d| (d.range.start.line, d.range.start.character));
+        let end = state.line_end(state.line_count().saturating_sub(1));
+        Self::build_blocks(&settings, state, Position::new(0, 0), end);
         true
+    }
+
+    /// `{}` block regions of the brackets scanned from `start` to `end`,
+    /// once per scan, only when a block feature is on.
+    fn build_blocks(settings: &Settings, state: &mut FileState, start: Position, end: Position) {
+        state.blocks = if settings.blocks() {
+            Blocks::build(&state.brackets, start, end, settings.block_fill == Reach::All)
+        } else {
+            Blocks::default()
+        };
     }
 
     /// Huge mode: brackets, words and indents for the window's lines only.
@@ -377,6 +457,8 @@ impl RainbowThings {
         state.words.clear();
         state.doc_words.clear();
         state.backgrounds.clear();
+        state.blocks = Blocks::default();
+        state.var_sel = SelWords::default();
         h.span = None;
         // Indexed: from the checkpoint just before the window to its end. A
         // few very long lines (a minified file is one line) can be too dense
@@ -423,10 +505,12 @@ impl RainbowThings {
         if settings.variables {
             let occ = scanner::words_with_docs(&scanned, from, to, a, settings.var_docs);
             let colored = color_words(settings, path, &occ, &Default::default());
-            Self::store_words(settings, WordSinks { words: &mut state.words, doc_words: &mut state.doc_words, backgrounds: &mut state.backgrounds }, &occ, colored);
+            Self::store_words(settings, WordSinks { words: &mut state.words, doc_words: &mut state.doc_words, backgrounds: &mut state.backgrounds, var_sel: &mut state.var_sel }, &occ, colored);
         }
         state.arrows = arrows;
         h.code = scanned.code;
+        let end = state.line_end(b.saturating_sub(1));
+        Self::build_blocks(settings, state, Position::new(a, 0), end);
         Self::caret_from_brackets(state);
     }
 
@@ -502,7 +586,7 @@ impl RainbowThings {
                 w.range.end.character += pos_s.character;
             }
             let colored = color_words(settings, path, &occ, &Default::default());
-            Self::store_words(settings, WordSinks { words: &mut state.words, doc_words: &mut state.doc_words, backgrounds: &mut state.backgrounds }, &occ, colored);
+            Self::store_words(settings, WordSinks { words: &mut state.words, doc_words: &mut state.doc_words, backgrounds: &mut state.backgrounds, var_sel: &mut state.var_sel }, &occ, colored);
         }
         // The caret may move over the middle half of the span (to the file's
         // ends where the span reaches them) before it is rebuilt.
@@ -517,6 +601,7 @@ impl RainbowThings {
         h.code = scanned.code;
         h.built = (pos_s.line, pos_e.line + 1);
         h.span = Some((keep_s, keep_e));
+        Self::build_blocks(settings, state, pos_s, pos_e);
         Self::caret_from_brackets(state);
     }
 }
