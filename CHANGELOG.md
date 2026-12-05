@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.12.28
+
+- Indents follow the caret by default, like Rainbow Brackets' indent guides: new `indentsReach` = `selected` (one thin guide in the bracket's color down the caret's block, default) | `related` (guides for every enclosing block) | `all` (the former tint on every line); `indentGuideOpacity` (55).
+- Bracket colors count depth per bracket kind (`bracketDepthPerKind`, on), as Rainbow Brackets does, so neighboring brackets no longer share near-identical colors.
+- Palettes with near-duplicate colors spread out (`ocean`, `forest`, `night`, `soft`, `soft-variables`, `variables`, `monochrome`); `classic` reordered so cyan and blue are not adjacent.
+- `reference` preset: no darker strip at the left of each indent (fainter scope border, no outer borders, fainter current-indent guide).
+
 ## 0.12.27
 
 - Back to the look of Rainbow Brackets + Indent Rainbow by default:

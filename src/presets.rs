@@ -18,6 +18,11 @@ pub(crate) const PRESETS: &[Preset] = &[
             ("indentStyle", "block"),
             ("indentOpacity", "10"),
             ("scopeStyle", "border"),
+            // One thin guide for the caret's scope, like IntelliJ's current
+            // indent guide; no extra bars for the enclosing scopes.
+            ("scopeBorderStrength", "28"),
+            ("scopeBorderOuter", "false"),
+            ("indentCurrentOpacity", "16"),
             ("caretMatchOpacity", "30"),
             ("bracketTintOpacity", "20"),
             ("tagNameBackgroundOpacity", "12"),

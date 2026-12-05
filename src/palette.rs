@@ -3,7 +3,7 @@
 /// Every built-in palette: (settings name, colors in depth order).
 pub(crate) const PALETTES: &[(&str, &[&str])] = &[
     // One Dark-like rainbow, readable on dark themes.
-    ("classic", &["#e06c75", "#e5c07b", "#98c379", "#56b6c2", "#61afef", "#c678dd"]),
+    ("classic", &["#e06c75", "#98c379", "#61afef", "#e5c07b", "#c678dd", "#56b6c2"]),
     // The Rainbow Brackets (JetBrains) default order: gold, orchid, sky blue.
     ("jetbrains", &["#ffd700", "#da70d6", "#179fff", "#00c853", "#ff6d00", "#ff4081"]),
     // Rainbow Brackets' own Darcula / default (light) color schemes, ten levels.
@@ -14,9 +14,9 @@ pub(crate) const PALETTES: &[(&str, &[&str])] = &[
     ("pastel", &["#f28b82", "#fbbc88", "#fff3a3", "#8fd18c", "#87c7f1", "#c39af4", "#79d4c1"]),
     ("vivid", &["#ff1744", "#ff9100", "#ffea00", "#00e676", "#00b0ff", "#d500f9"]),
     ("neon", &["#ff2a6d", "#ff9f1c", "#f9f871", "#05ffa1", "#01cdfe", "#b967ff"]),
-    ("ocean", &["#4fc3f7", "#29b6f6", "#26c6da", "#4db6ac", "#81d4fa", "#80cbc4"]),
+    ("ocean", &["#4fc3f7", "#26a69a", "#9fa8da", "#4dd0e1", "#81c784", "#5c8fd6"]),
     ("sunset", &["#ff6f61", "#ff8c42", "#ffc15e", "#f7567c", "#d65db1", "#9b5de5"]),
-    ("forest", &["#a3be8c", "#8fbc8f", "#ebcb8b", "#d08770", "#88c0d0", "#b48ead"]),
+    ("forest", &["#a3be8c", "#ebcb8b", "#5f9e6e", "#d08770", "#88c0d0", "#b48ead"]),
     ("nord", &["#bf616a", "#d08770", "#ebcb8b", "#a3be8c", "#88c0d0", "#b48ead"]),
     ("dracula", &["#ff5555", "#ffb86c", "#f1fa8c", "#50fa7b", "#8be9fd", "#bd93f9", "#ff79c6"]),
     ("solarized", &["#b58900", "#cb4b16", "#dc322f", "#d33682", "#6c71c4", "#268bd2", "#2aa198", "#859900"]),
@@ -28,17 +28,17 @@ pub(crate) const PALETTES: &[(&str, &[&str])] = &[
     ("light", &["#c62828", "#ef6c00", "#9e9d24", "#2e7d32", "#1565c0", "#6a1b9a"]),
     // Identifier hues kept apart from the bracket palettes and common
     // theme keyword/type colors, so a variable never reads as a bracket.
-    ("variables", &["#f4a6a6", "#9fd8a8", "#a9c7ff", "#f2c98a", "#d0a8f0", "#8fdcd6", "#f7a8d8", "#c8d98a", "#b8b8f5", "#f5b994", "#94d0f0", "#e0c4a8"]),
+    ("variables", &["#f4a6a6", "#9fd8a8", "#a9c7ff", "#f2c98a", "#d0a8f0", "#8fdcd6", "#f7a8d8", "#c8d98a", "#9a9cf5", "#ffa070", "#94d0f0", "#d8c0a0"]),
     // Eye-friendly sets: low saturation, close lightness, nothing glaring.
-    ("soft", &["#c9b77e", "#b5a0cf", "#8cb6c9", "#9cbd9c", "#cf9d87", "#c69bad"]),
-    ("soft-variables", &["#c9a3a3", "#a3c2aa", "#a7b8d6", "#ccb890", "#bba7cf", "#9fc6c2", "#cfa9be", "#b8c49a", "#adadd6", "#cfb39c", "#9fbdd1", "#c4b5a3"]),
+    ("soft", &["#c9b77e", "#b5a0cf", "#8cb6c9", "#9cbd9c", "#d4947a", "#cc8fa8"]),
+    ("soft-variables", &["#cc9a9a", "#99c4a3", "#9fb3dd", "#d1b884", "#b89fd6", "#8fc9c4", "#d69ec0", "#b3c48c", "#d6a888"]),
     ("soft-light", &["#8a6d1f", "#8a4a8f", "#2f6a9e", "#3d7a4e", "#9a5a35", "#8a4560"]),
-    ("night", &["#a08a5c", "#a68ca8", "#8097b0", "#7fa08a", "#ad8875", "#a8848c"]),
+    ("night", &["#b0975a", "#9a86b8", "#6f9bb8", "#7fa878", "#b8806a", "#b07a9a"]),
     // Indent tints: clear hues meant for low alpha, so depth stays readable.
     ("indent-soft", &["#e0c75a", "#6fcf8a", "#c77dd6", "#5ab8d6"]),
     // Okabe–Ito: told apart with every common color-vision deficiency.
     ("okabe-ito", &["#e69f00", "#56b4e9", "#009e73", "#f0e442", "#0072b2", "#d55e00", "#cc79a7"]),
-    ("monochrome", &["#e0e0e0", "#bdbdbd", "#9e9e9e", "#757575", "#616161"]),
+    ("monochrome", &["#e8e8e8", "#c0c0c0", "#989898", "#707070", "#505050"]),
 ];
 
 /// Names of the built-in palettes, for documentation and tests.

@@ -117,7 +117,7 @@ impl RainbowThings {
         // A long file's static items are windowed around the caret, so its
         // window must follow even when no caret feature is on.
         let windowed = self.files.get(path).is_some_and(|s| s.huge.is_some() || s.line_count() > 2 * WINDOW_LINES);
-        let indent_follows = settings.indents && settings.indent_current > 0;
+        let indent_follows = settings.indents && (settings.indent_current > 0 || settings.indent_selected);
         let extras = settings.caret_extras();
         if !windowed && !indent_follows && !extras && (!settings.brackets || !(settings.match_caret || settings.scope)) {
             return;
@@ -157,7 +157,7 @@ impl RainbowThings {
         // publish is skipped anyway when its items did not change.
         if !rebuilt
             && !shift
-            && settings.indent_current == 0
+            && !indent_follows
             && !extras
             && now == state.caret
             && scope == state.scope

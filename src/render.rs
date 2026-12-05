@@ -271,6 +271,11 @@ impl RainbowThings {
             if window.is_some_and(|(_, hi)| b.range.start.line > hi) {
                 break;
             }
+            // Selected-only indents come with the caret items; mixed
+            // indentation errors stay visible everywhere.
+            if settings.indent_selected && !b.partial {
+                continue;
+            }
             let (color, opacity) = match (&settings.indent_error, b.partial) {
                 (Some(err), true) => (err.as_str(), if settings.indent_error_opacity > 0 { settings.indent_error_opacity } else { settings.indent_opacity.max(40) }),
                 _ => (color_for_depth(&settings.indent_palette, settings.colors, b.level), settings.indent_opacity),
@@ -557,13 +562,20 @@ impl RainbowThings {
     /// lines do not break it), drawn stronger.
     fn current_indent_items(settings: &Settings, state: &FileState, items: &mut Vec<StyledDecoration>) {
         let Some((line, _)) = state.caret_pos else { return };
-        if !settings.indents || settings.indent_current == 0 || state.indents.is_empty() {
+        if !settings.indents || (settings.indent_current == 0 && !settings.indent_selected) || state.indents.is_empty() {
             return;
         }
         let on = |l: u32| {
             let from = state.indents.partition_point(|b| b.range.start.line < l);
             state.indents[from..].iter().take_while(move |b| b.range.start.line == l).filter(|b| !b.partial)
         };
+        if settings.indent_selected {
+            Self::guide_items(settings, state, items);
+            return;
+        }
+        if settings.indent_current == 0 {
+            return;
+        }
         let Some(level) = on(line).map(|b| b.level).max() else { return };
         let mut pick = |l: u32| -> bool {
             match on(l).find(|b| b.level == level) {
@@ -588,6 +600,42 @@ impl RainbowThings {
         let mut l = line + 1;
         while l < last && l - line < 2000 && pick(l) {
             l += 1;
+        }
+    }
+
+    /// Rainbow Brackets' indent guides: one thin line in the bracket's
+    /// color down the caret's block ("only selected"), or down every block
+    /// the caret's line is in ("all related").
+    fn guide_items(settings: &Settings, state: &FileState, items: &mut Vec<StyledDecoration>) {
+        let mut scope = state.scope;
+        while let Some(i) = scope {
+            let Some(open) = state.brackets.get(i) else { break };
+            let close = open.partner.and_then(|p| state.brackets.get(p));
+            if let Some(close) = close {
+                let (top, bottom) = (open.range.start.line.min(close.range.start.line), open.range.start.line.max(close.range.start.line));
+                // Column of the opening line's indentation: the guide runs
+                // where the block's own code starts.
+                let col = state.line_info(top).map_or(0, |i| i.0);
+                if bottom > top + 1 {
+                    let color = with_alpha(&settings.bracket_color(open), settings.indent_guide_opacity);
+                    for l in top + 1..bottom.min(top + 2000) {
+                        // Only through indentation: never over code.
+                        if state.line_info(l).is_some_and(|i| i.0 > col || (i.1 && i.2 > col)) {
+                            let p = openidea_plugin::Position::new(l, col);
+                            items.push(deco(Range::new(p, openidea_plugin::Position::new(l, col + 1)), None, Some(color.clone())));
+                        }
+                    }
+                    // One-line pairs have no guide: the selected one is the
+                    // innermost block spanning lines.
+                    if !settings.indent_related {
+                        break;
+                    }
+                }
+            }
+            // The enclosing pair: the nearest earlier opener whose partner
+            // closes after this one.
+            let end = open.partner.unwrap_or(i);
+            scope = (0..i).rev().take(20_000).find(|&j| state.brackets[j].partner.is_some_and(|p| p > end && p > j));
         }
     }
 

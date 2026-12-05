@@ -203,6 +203,13 @@
       ],
       "group": "2. Brackets"
     },
+    "bracketDepthPerKind": {
+      "type": "boolean",
+      "title": "Count depth per bracket kind",
+      "description": "Like Rainbow Brackets: (), [], {} and <> each count their own nesting, so `#[derive(...)]` colors `[` and `(` alike. Off: one shared depth across all kinds.",
+      "default": true,
+      "group": "2. Brackets"
+    },
     "arrows": {
       "type": "boolean",
       "title": "Rainbow arrows",
@@ -582,6 +589,23 @@
       "title": "Rainbow indentation",
       "description": "Tint each indentation level of leading whitespace.",
       "default": true,
+      "group": "4. Indents"
+    },
+    "indentsReach": {
+      "type": "string",
+      "title": "Indents shown",
+      "description": "Like Rainbow Brackets' indent guides. 'selected': one thin guide in the bracket's color down the caret's block; 'related': guides for every block around the caret; 'all': tint every indentation level everywhere.",
+      "default": "selected",
+      "enum": ["selected", "related", "all"],
+      "group": "4. Indents"
+    },
+    "indentGuideOpacity": {
+      "type": "number",
+      "title": "Indent guide opacity",
+      "description": "Opacity (%) of the 'selected'/'related' indent guides.",
+      "default": 55,
+      "minimum": 1,
+      "maximum": 100,
       "group": "4. Indents"
     },
     "indentsPalette": {

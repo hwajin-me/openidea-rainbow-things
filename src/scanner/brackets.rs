@@ -28,6 +28,9 @@ pub(crate) struct Kinds {
     pub(crate) pipes: bool,
     /// Anonymous function keywords followed by `(`: [`ANON_FUNCTION`] etc.
     pub(crate) anon: u8,
+    /// Count depth per bracket kind, like Rainbow Brackets: `[(` puts both
+    /// at their kind's first level instead of the `(` one level deeper.
+    pub(crate) per_kind: bool,
 }
 
 /// `function (` (JavaScript, PHP).
@@ -41,7 +44,7 @@ pub(crate) const ANON_FUNC: u8 = 8;
 
 impl Default for Kinds {
     fn default() -> Self {
-        Kinds { round: true, square: true, curly: true, angle: true, angle_all: false, arrow_fat: true, arrow_thin: false, fat_after_paren: false, pipes: false, anon: 0 }
+        Kinds { round: true, square: true, curly: true, angle: true, angle_all: false, arrow_fat: true, arrow_thin: false, fat_after_paren: false, pipes: false, anon: 0, per_kind: false }
     }
 }
 
@@ -282,7 +285,8 @@ pub(crate) fn scan_brackets_from(s: &Scanned, kinds: Kinds, span: std::ops::Rang
             let idx = keep.then_some(out.len());
             stack.push((ch, idx, p.line, p.character));
             if keep {
-                out.push(Bracket { range, depth: stack.len() - 1, ch, partner: None, outside: false, scope_parent: u32::MAX });
+                let depth = if kinds.per_kind { stack.iter().filter(|t| t.0 == ch).count() - 1 } else { stack.len() - 1 };
+                out.push(Bracket { range, depth, ch, partner: None, outside: false, scope_parent: u32::MAX });
             }
             continue;
         }
@@ -290,7 +294,12 @@ pub(crate) fn scan_brackets_from(s: &Scanned, kinds: Kinds, span: std::ops::Rang
         if ch != '>' {
             drop_guessed_angles(&mut stack, &mut out);
         }
-        let depth = stack.len().saturating_sub(1);
+        let opener = opener_of(ch);
+        let depth = if kinds.per_kind {
+            stack.iter().filter(|t| t.0 == opener).count().saturating_sub(1)
+        } else {
+            stack.len().saturating_sub(1)
+        };
         let mut partner = None;
         let mut outside = false;
         if stack.last().is_some_and(|t| t.0 == opener_of(ch))

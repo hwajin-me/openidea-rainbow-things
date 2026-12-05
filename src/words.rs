@@ -498,5 +498,5 @@ mod golden_tests {
         assert_eq!(h.finish(), GOLDEN);
     }
 
-    const GOLDEN: u64 = 18_071_797_483_636_726_981;
+    const GOLDEN: u64 = 8_211_916_288_507_167_534;
 }

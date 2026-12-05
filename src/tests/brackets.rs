@@ -164,3 +164,15 @@ fn fifteen_depths_get_distinct_colors() {
     assert_eq!(crate::palette::color_for_depth(pal, s.colors, 15), crate::palette::color_for_depth(pal, s.colors, 0));
 }
 
+
+#[test]
+fn per_kind_depth_matches_rainbow_brackets() {
+    let (mock, mut plugin) = install_and_activate();
+    mock.set_setting("bracketDepthPerKind", "true");
+    plugin.reload_settings();
+    let path = open(&mock, &mut plugin, "a.rs", "#[derive(Debug)]\nfn f(a: Vec<(u8, u8)>) { g(h(1)) }\n");
+    let depths: Vec<_> = plugin.files[&path].brackets.iter().map(|b| (b.ch, b.depth)).collect();
+    assert_eq!(&depths[..4], &[('[', 0), ('(', 0), (')', 0), (']', 0)], "{depths:?}");
+    assert!(depths.contains(&('(', 1)), "nested round brackets still go deeper: {depths:?}");
+    assert!(depths.contains(&('{', 0)), "{depths:?}");
+}

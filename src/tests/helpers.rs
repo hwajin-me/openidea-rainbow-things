@@ -10,6 +10,9 @@ pub(super) fn install_and_activate() -> (MockHost, RainbowThings) {
     // Most tests check text colors; backgrounds only where a test asks.
     mock.set_setting("bracketBackgroundExtensions", "\"py,pyi,pyw\"");
     mock.set_setting("preset", "\"none\"");
+    // Most tests were written for one shared depth across bracket kinds.
+    mock.set_setting("bracketDepthPerKind", "false");
+    mock.set_setting("indentsReach", "\"all\"");
     let mut plugin = RainbowThings::default();
     plugin.activate(&mock.context("hwajin.rainbow-things")).unwrap();
     (mock, plugin)

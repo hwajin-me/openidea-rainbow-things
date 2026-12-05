@@ -185,6 +185,14 @@ pub(crate) struct Settings {
     pub(crate) scope_border_outer: u32,
     /// Opacity of the caret's indent block; 0 turns it off.
     pub(crate) indent_current: u32,
+    /// Draw indentation only near the caret, as thin guides (Rainbow
+    /// Brackets' indent guide modes): every level is tinted otherwise.
+    pub(crate) indent_selected: bool,
+    /// With `indent_selected`, guide every level of the caret's line
+    /// ("all related") instead of only the caret's block.
+    pub(crate) indent_related: bool,
+    /// Opacity of those guides.
+    pub(crate) indent_guide_opacity: u32,
 }
 
 thread_local! {
@@ -253,6 +261,7 @@ impl Settings {
                 fat_after_paren: false,
                 pipes: false,
                 anon: 0,
+                per_kind: s_bool("bracketDepthPerKind", true),
             },
             arrows_auto: s_bool("arrows", true) && arrow_tokens.iter().any(|t| t == "auto"),
             anonymous: s_bool("anonymousFunctions", true),
@@ -309,6 +318,9 @@ impl Settings {
             match_text: s_color("caretMatchTextColor", "auto"),
             match_tint: s_num("caretMatchOpacity", 45.0, 5.0, 100.0) as u32,
             indents: s_bool("indents", true),
+            indent_selected: s_str("indentsReach", "selected") != "all",
+            indent_related: s_str("indentsReach", "selected") == "related",
+            indent_guide_opacity: s_num("indentGuideOpacity", 55.0, 1.0, 100.0) as u32,
             indent_palette: pick("indentsPalette"),
             indent_width: s_num("indentWidth", 4.0, 1.0, 16.0) as u32,
             indent_auto: s_bool("indentWidthAuto", true),
