@@ -52,7 +52,7 @@ impl Lang {
                 multiline_strings: true,
                 ..Self::C_LIKE
             },
-            "py" | "pyi" | "pyw" | "sh" | "bash" | "zsh" | "fish" | "rb" | "yaml" | "yml" | "toml" | "r"
+            "py" | "pyi" | "pyw" | "sh" | "bash" | "zsh" | "fish" | "rb" | "rake" | "gemspec" | "yaml" | "yml" | "toml" | "r"
             | "pl" | "pm" | "cmake" | "nix" | "conf" | "ini" | "cfg" | "properties" | "tf" | "hcl" | "ex"
             | "exs" | "jl" | "cr" | "nim" | "ps1" | "makefile" | "mk" | "dockerfile" | "containerfile"
             | "gitignore" | "dockerignore" | "env" | "awk" | "tcl" | "coffee" | "graphql" | "gql" => hash,

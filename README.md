@@ -8,9 +8,9 @@ Inspired by the IntelliJ plugins [Rainbow Brackets](https://plugins.jetbrains.co
 | Area | What you get |
 |---|---|
 | Brackets | `()` `[]` `{}` and generic `<>` colored by depth (15 distinct levels, up to 32); strings, comments and `a<b` comparisons skipped; unmatched brackets flagged; per-kind palettes; skip first level |
-| Lambdas | `=>` / `->`, Rust `\|a\|` closures, `fn` / `fun` / `func` / `function` literals colored at their depth (auto per language) |
+| Lambdas | `=>` / `->`, Rust `\|a\|` closures, Ruby blocks `\|x\|` and `->(x)`, `fn` / `fun` / `func` / `function` literals colored at their depth (auto per language: JS/TS, Kotlin, Java, Rust, Go, PHP, Ruby; C/C++ `->` left alone) |
 | Indents | Rainbow blocks or one-column guides, wrong-indent highlight, current indent guide, ignore-line prefixes |
-| Variables | Stable per-name colors; names used close together never share a color; doc-comment parameters match their variable; never keyword / function / string hues |
+| Variables | Stable per-name colors; names used close together never share a color; doc-comment parameters match their variable (JSDoc, Javadoc, KDoc, PHPDoc, YARD, Doxygen, Rust `` * `name` ``); never keyword / function / string hues |
 | Caret | Matching pair, current scope highlight / border lines / dim-outside, scope toggle commands |
 | Tags | HTML / XML / JSX tag names colored by depth |
 | Presets | `comfort` (default), `comfort-light`, `night`, `minimal`, `focus`, `intellij`, `ocean`, `forest`, `nord`, `dracula`, `catppuccin`, `gruvbox`, `solarized-light`, `colorblind`, `vivid` |

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.12.5
+- Ruby: block parameters `{ |x| }` / `do |x|` and stabby lambdas `->(x) {}` are rainbow; `=>` hash rockets are left alone; YARD `@param name [Type]`.
+- C / C++: `->` member access is no longer taken for an arrow; Doxygen `\param`, `@param[in]`, `@tparam`.
+- Rust: doc argument lists `` * `name` `` take the parameter's color.
+- JavaScript checked on screen (arrows, `function` literals, JSDoc).
+- Faster: indents allocate nothing per line (15 → 5 ms on 160k lines), variable coloring builds its neighbor graph without a hash set (53 → 43 ms), backgrounds are binary-searched per window.
+- Fix: a far jump in a huge file before indexing caught up scanned indents from the last checkpoint instead of the window.
+- Readability: `doc_params` and variable coloring split into small named helpers.
+
 ## 0.12.4
 - Indent rainbow opacity is always adjustable: `indentOpacity` / `indentCurrentOpacity` 0 = from the preset, any other value wins (setting 25 or 70 used to be overridden by presets). New `indentErrorOpacity`.
 - New presets: `ocean`, `forest`, `nord`, `dracula`, `catppuccin`, `gruvbox`, `solarized-light`, `colorblind` (new Okabe–Ito palette).

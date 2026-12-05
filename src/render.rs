@@ -120,7 +120,15 @@ impl RainbowThings {
             }
             items.push(Self::indent_item(settings, b));
         }
-        items.extend(state.backgrounds.iter().filter(|i| inside(&i.range)).cloned());
+        // Backgrounds are single-line and sorted by line.
+        let from = window.map_or(0, |(lo, _)| state.backgrounds.partition_point(|d| d.range.start.line < lo));
+        items.extend(
+            state.backgrounds[from..]
+                .iter()
+                .take_while(|d| window.is_none_or(|(_, hi)| d.range.start.line <= hi))
+                .filter(|d| inside(&d.range))
+                .cloned(),
+        );
         items
     }
 

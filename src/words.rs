@@ -70,71 +70,100 @@ pub(crate) fn color_words(
     };
     let mut choice: Vec<usize> = (0..names.len()).map(preferred).collect();
     if settings.var_neighbor_lines > 0 && k > 1 {
-        // Neighbors: names used within `var_neighbor_lines` lines of each
-        // other. Each name in order of first appearance takes its preferred
-        // color unless a colored neighbor has it, like map coloring.
-        let span = settings.var_neighbor_lines - 1;
-        let mut adj: Vec<Vec<u32>> = vec![Vec::new(); names.len()];
-        let mut edges: std::collections::HashSet<(u32, u32)> = std::collections::HashSet::new();
-        let mut recent: std::collections::VecDeque<(u32, u32)> = std::collections::VecDeque::new();
-        for (r, id) in &occ {
-            let line = r.start.line;
-            while recent.front().is_some_and(|(l, _)| l + span < line) {
-                recent.pop_front();
-            }
-            for &(_, other) in &recent {
-                if other != *id && edges.insert((other.min(*id), other.max(*id))) {
-                    adj[*id as usize].push(other);
-                    adj[other as usize].push(*id);
-                }
-            }
-            // Refresh the name's last line, so it stays a neighbor of the next ones.
-            if let Some(k) = recent.iter().position(|(_, o)| o == id) {
-                recent.remove(k);
-            }
-            recent.push_back((line, *id));
-            if recent.len() > 48 {
-                recent.pop_front();
-            }
-        }
+        let neighbors = neighbor_graph(&occ, names.len(), settings.var_neighbor_lines - 1);
         let hues: Vec<f32> = candidates.iter().map(|c| palette::hue(c)).collect();
-        let mut done = vec![false; names.len()];
-        for id in 0..names.len() {
-            let mut used = vec![false; k];
-            for &n in &adj[id] {
-                if done[n as usize] {
-                    used[choice[n as usize]] = true;
-                }
-            }
-            let p = choice[id];
-            {
-                // Take the free color farthest in hue from every neighbor's,
-                // not just a different one (hues 20° apart look alike).
-                let hue = |c: usize| hues[c];
-                let near: Vec<f32> = adj[id].iter().filter(|n| done[**n as usize]).map(|n| hue(choice[*n as usize])).collect();
-                let gap = |c: usize| {
-                    near.iter().map(|h| { let d = (hue(c) - h).abs() % 360.0; d.min(360.0 - d) }).fold(360.0f32, f32::min)
-                };
-                if !near.is_empty() {
-                    let best = (0..k).map(|d| (p + d) % k).filter(|&c| !used[c]).max_by(|a, b| {
-                        // Prefer the bigger gap; on near-ties keep the earlier (preferred) one.
-                        let (ga, gb) = (gap(*a), gap(*b));
-                        if (ga - gb).abs() < 1.0 { std::cmp::Ordering::Greater } else { ga.partial_cmp(&gb).unwrap_or(std::cmp::Ordering::Equal) }
-                    });
-                    if let Some(c) = best {
-                        choice[id] = c;
-                    }
-                }
-                if (near.is_empty() || used[choice[id]])
-                    && let Some(c) = (0..k).map(|d| (p + d) % k).find(|&c| !used[c]) {
-                    choice[id] = c;
-                }
-            }
-            done[id] = true;
-        }
+        color_graph(&neighbors, &hues, &mut choice);
     }
     let colors: Vec<Rc<str>> = candidates.into_iter().map(Rc::from).collect();
     occ.into_iter().map(|(r, id)| (r, colors[choice[id as usize]].clone())).collect()
+}
+
+/// Most names one name can be a neighbor of at once (the newest ones win).
+const MAX_RECENT_NAMES: usize = 48;
+
+/// For each name id, the ids used within `span` lines of it (both ways,
+/// sorted, no duplicates). `occ` is in text order.
+fn neighbor_graph(occ: &[(Range, u32)], names: usize, span: u32) -> Vec<Vec<u32>> {
+    let mut neighbors: Vec<Vec<u32>> = vec![Vec::new(); names];
+    // Names seen recently, oldest first, with the line they were last seen
+    // on. An entry is stale once `last_line` says the name moved on.
+    let mut recent: std::collections::VecDeque<(u32, u32)> = std::collections::VecDeque::new();
+    let mut last_line: Vec<Option<u32>> = vec![None; names];
+    let mut live = 0usize;
+    for &(range, id) in occ {
+        let line = range.start.line;
+        let is_live = |&(l, o): &(u32, u32), last: &[Option<u32>]| last[o as usize] == Some(l);
+        while let Some(front) = recent.front().copied() {
+            let stale = !is_live(&front, &last_line);
+            if !(stale || front.0 + span < line || live > MAX_RECENT_NAMES) {
+                break;
+            }
+            recent.pop_front();
+            if !stale {
+                live -= 1;
+                last_line[front.1 as usize] = None;
+            }
+        }
+        for &(l, other) in &recent {
+            if other != id && last_line[other as usize] == Some(l) {
+                neighbors[id as usize].push(other);
+                neighbors[other as usize].push(id);
+            }
+        }
+        // Seen again: its old entry goes stale and a fresh one is queued.
+        if last_line[id as usize] != Some(line) {
+            if last_line[id as usize].is_none() {
+                live += 1;
+            }
+            last_line[id as usize] = Some(line);
+            recent.push_back((line, id));
+        }
+    }
+    for list in &mut neighbors {
+        list.sort_unstable();
+        list.dedup();
+    }
+    neighbors
+}
+
+/// Distance in degrees between two hues on the color wheel.
+fn hue_distance(a: f32, b: f32) -> f32 {
+    let d = (a - b).abs() % 360.0;
+    d.min(360.0 - d)
+}
+
+/// Map coloring: each name, in order of first appearance, keeps its
+/// preferred color unless an already colored neighbor has it. Among the free
+/// colors it takes the one farthest in hue from its neighbors' colors (hues
+/// 20 degrees apart look alike); near-ties keep the earlier, preferred one.
+fn color_graph(neighbors: &[Vec<u32>], hues: &[f32], choice: &mut [usize]) {
+    let k = hues.len();
+    let mut done = vec![false; choice.len()];
+    let mut used = vec![false; k];
+    for id in 0..choice.len() {
+        used.iter_mut().for_each(|u| *u = false);
+        for &n in &neighbors[id] {
+            if done[n as usize] {
+                used[choice[n as usize]] = true;
+            }
+        }
+        let preferred = choice[id];
+        let free_in_order = (0..k).map(|d| (preferred + d) % k).filter(|&c| !used[c]);
+        if used.iter().any(|&u| u) {
+            let gap = |c: usize| (0..k).filter(|&u| used[u]).map(|u| hue_distance(hues[c], hues[u])).fold(360.0f32, f32::min);
+            let mut best: Option<(usize, f32)> = None;
+            for c in free_in_order {
+                let g = gap(c);
+                if best.is_none_or(|(_, bg)| g >= bg + 1.0) {
+                    best = Some((c, g));
+                }
+            }
+            if let Some((c, _)) = best {
+                choice[id] = c;
+            }
+        }
+        done[id] = true;
+    }
 }
 
 /// `=>` / `->` tokens colored like a bracket at their nesting depth.

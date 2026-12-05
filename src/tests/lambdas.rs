@@ -50,3 +50,35 @@ fn kotlin_file_publishes_arrows() {
     assert!(has(1, 49), "fun missing: {s:?}");
 }
 
+
+fn arrows_and_brackets(path: &str, src: &str) -> (Vec<(u32, u32)>, usize) {
+    let (_mock, mut plugin) = install_and_activate();
+    plugin.settings = None;
+    let s = plugin.settings();
+    let sc = crate::scanner::scan(src, &crate::scanner::Lang::for_path(path), s.skip);
+    let run = crate::scanner::scan_brackets_range(&sc, s.kinds_for(path), 0, src.len(), 0, &[], true);
+    (run.arrows.iter().map(|(r, _)| (r.start.line, r.start.character)).collect(), run.brackets.len())
+}
+
+#[test]
+fn ruby_blocks_and_stabby_lambdas() {
+    let (arrows, _) = arrows_and_brackets("a.rb", "h = { a: 1, \"b\" => 2 }\nsq = ->(x) { x * x }\nlist.each { |item| p item }\nlist.each do |row|\n  p row\nend\n");
+    assert!(arrows.contains(&(1, 5)), "stabby lambda: {arrows:?}");
+    assert!(!arrows.iter().any(|(l, _)| *l == 0), "hash rocket is not an arrow: {arrows:?}");
+    assert!(arrows.contains(&(2, 12)) && arrows.contains(&(3, 13)), "block pipes: {arrows:?}");
+}
+
+#[test]
+fn c_and_cpp_member_arrows_are_not_lambdas() {
+    for path in ["a.c", "a.cpp", "a.h"] {
+        let (arrows, brackets) = arrows_and_brackets(path, "int f(struct s *p) { return p->x[0] + g([](int y) { return y; }); }\n");
+        assert!(arrows.is_empty(), "{path}: {arrows:?}");
+        assert!(brackets >= 12, "{path}");
+    }
+}
+
+#[test]
+fn javascript_gets_arrows_and_anonymous_functions() {
+    let (arrows, _) = arrows_and_brackets("a.js", "const f = (a) => a + 1;\nsetTimeout(function () { f(1); }, 0);\n");
+    assert_eq!(arrows.len(), 2, "{arrows:?}");
+}

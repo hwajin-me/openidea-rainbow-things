@@ -366,8 +366,11 @@ impl Settings {
         let mut k = self.kinds;
         if self.arrows_auto {
             let (fat, thin) = match ext.as_str() {
-                "java" | "kt" | "kts" => (false, true),
-                "go" => (false, false),
+                // Java/Kotlin lambdas `x ->`; Ruby stabby lambdas `->(x) {}`
+                // (its `=>` is a hash rocket).
+                "java" | "kt" | "kts" | "rb" | "rake" | "gemspec" => (false, true),
+                // Go has no arrows; in C/C++ `->` is member access.
+                "go" | "c" | "h" | "cc" | "cpp" | "cxx" | "hpp" | "hh" | "hxx" | "ino" | "m" | "mm" => (false, false),
                 _ => (true, false),
             };
             k.arrow_fat = fat;
@@ -375,7 +378,8 @@ impl Settings {
         }
         k.fat_after_paren = ext == "php";
         if self.anonymous {
-            k.pipes = ext == "rs";
+            // Rust closures `|a, b|`; Ruby block parameters `{ |x| }`, `do |x|`.
+            k.pipes = matches!(ext.as_str(), "rs" | "rb" | "rake" | "gemspec");
             k.anon = match ext.as_str() {
                 "js" | "jsx" | "ts" | "tsx" | "mjs" | "cjs" | "vue" | "svelte" => scanner::ANON_FUNCTION,
                 "php" => scanner::ANON_FUNCTION | scanner::ANON_FN,

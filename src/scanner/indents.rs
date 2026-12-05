@@ -51,11 +51,13 @@ pub(crate) fn scan_indents_from(text: &str, indent_width: u32, line0: u32, ignor
     }
     for (line_no, line) in text.split('\n').enumerate() {
         let line_no = line_no as u32 + line0;
-        let ws: Vec<char> = line.chars().take_while(|c| *c == ' ' || *c == '\t').collect();
-        if ws.len() == line.trim_end_matches('\r').chars().count() {
+        // Leading spaces and tabs are ASCII, so bytes are columns here.
+        let rest = line.trim_start_matches([' ', '\t']);
+        let ws = &line.as_bytes()[..line.len() - rest.len()];
+        // Blank (or whitespace-only) lines get no blocks.
+        if rest.trim_end_matches('\r').is_empty() {
             continue;
         }
-        let rest = line.trim_start_matches([' ', '\t']);
         if ignore.iter().any(|p| rest.starts_with(p.as_str())) {
             continue;
         }
@@ -69,9 +71,9 @@ pub(crate) fn scan_indents_from(text: &str, indent_width: u32, line0: u32, ignor
                 partial,
             });
         };
-        for (i, c) in ws.iter().enumerate() {
+        for (i, &c) in ws.iter().enumerate() {
             let i = i as u32;
-            if *c == '\t' {
+            if c == b'\t' {
                 if let Some(s) = run_start.take() {
                     push(&mut out, s, i, level, true);
                     level += 1;

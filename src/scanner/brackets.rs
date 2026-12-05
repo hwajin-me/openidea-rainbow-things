@@ -71,8 +71,8 @@ fn php_arrow_fn(bytes: &[u8], eq: usize) -> bool {
     })
 }
 
-/// A Rust closure's opening `|`: after `(`, `,`, `=`, `{`, `;`, `:` or the
-/// words `move` / `return`.
+/// A closure's opening `|`: after `(`, `,`, `=`, `{`, `;`, `:` or the words
+/// `move` / `return` (Rust) and `do` (Ruby blocks).
 fn closure_start(bytes: &[u8], i: usize) -> bool {
     let Some(j) = prev_nonblank(bytes, i) else { return true };
     if matches!(bytes[j], b'(' | b',' | b'=' | b'{' | b';' | b':' | b'[') {
@@ -83,7 +83,7 @@ fn closure_start(bytes: &[u8], i: usize) -> bool {
     while k > 0 && ident_byte(bytes[k - 1]) {
         k -= 1;
     }
-    matches!(&bytes[k..end], b"move" | b"return")
+    matches!(&bytes[k..end], b"move" | b"return" | b"do")
 }
 
 impl Default for Kinds {

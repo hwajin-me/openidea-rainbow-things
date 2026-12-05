@@ -155,3 +155,18 @@ fn lambda_bodies_after_thin_arrows_are_variables() {
     assert_eq!(after.iter().filter(|t| **t == "value").count(), 2, "{after:?}");
     assert!(w.iter().any(|w| w.text == "Option" && w.typed));
 }
+
+#[test]
+fn doxygen_yard_and_rust_doc_params() {
+    let cases: &[(&str, &str, &[&str])] = &[
+        ("a.cpp", "/**\n * \\param count rows\n * @param[in] limit max\n * @tparam T type\n */\nint f(int count, int limit);\n", &["count", "limit", "T"]),
+        ("a.c", "/// @param[in,out] buf the buffer\nvoid g(char *buf);\n", &["buf"]),
+        ("a.rb", "# @param name [String] the user\n# @param age [Integer]\ndef greet(name, age) end\n", &["name", "age"]),
+        ("a.rs", "/// # Arguments\n/// * `rows` - the rows\n/// - `limit` - max\n/// Uses `Vec` inside.\nfn f(rows: u8, limit: u8) {}\n", &["rows", "limit"]),
+    ];
+    for (path, src, want) in cases {
+        let sc = crate::scanner::scan(src, &crate::scanner::Lang::for_path(path), Default::default());
+        let got: Vec<_> = crate::scanner::doc_params(&sc, 0, src.len(), 0).iter().map(|w| w.text).collect();
+        assert_eq!(&got, want, "{path}");
+    }
+}

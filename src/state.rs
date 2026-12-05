@@ -219,6 +219,8 @@ impl RainbowThings {
         state.arrows = arrows;
         // Sorted, so syntax-mark requests binary-search their ranges.
         state.words.sort_by_key(|(r, _)| (r.start.line, r.start.character));
+        // Sorted by line too, so a render window binary-searches its start.
+        state.backgrounds.sort_by_key(|d| (d.range.start.line, d.range.start.character));
         true
     }
 
@@ -250,8 +252,12 @@ impl RainbowThings {
         state.doc_words.clear();
         state.backgrounds.clear();
         if !ready {
+            // Indents need no lexing: scan just the window, not everything
+            // from the last checkpoint (which can be millions of lines back).
             if settings.indents {
-                state.indents = scanner::scan_indents_from(&h.text[from..to], h.indent_unit, a, &settings.indent_ignore);
+                let window_start = lo.clamp(a, b);
+                let window_from = h.byte(window_start);
+                state.indents = scanner::scan_indents_from(&h.text[window_from..to], h.indent_unit, window_start, &settings.indent_ignore);
             }
             h.code = scanned.code;
             state.caret = None;
