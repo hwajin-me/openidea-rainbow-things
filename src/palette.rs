@@ -96,7 +96,13 @@ pub(crate) fn color_for_word<'a>(palette: &'a [String], colors: usize, word: &st
 /// `#rrggbb` plus an opacity percentage as `#rrggbbaa`.
 pub(crate) fn with_alpha(color: &str, percent: u32) -> String {
     let a = (percent.min(100) * 255 + 50) / 100;
-    format!("{}{:02x}", &color[..7], a)
+    // Built by hand: this runs once per indent block and background item.
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let mut s = String::with_capacity(9);
+    s.push_str(&color[..7]);
+    s.push(HEX[(a >> 4) as usize] as char);
+    s.push(HEX[(a & 15) as usize] as char);
+    s
 }
 
 /// Parse `#rrggbb` into components.

@@ -353,3 +353,10 @@ fn generic_defaults_and_lowercase_type_params_are_not_jsx() {
     let s = crate::scanner::scan(src, &crate::scanner::Lang::for_path("a.tsx"), crate::scanner::Skip::default());
     assert!(s.code.get(src.find("const b").unwrap()), "JSX still detected");
 }
+
+#[test]
+fn tag_positions_count_utf16_columns() {
+    let t = crate::scanner::scan_tags("한글😀<div>é<p/></div>\n<!-- <a> --><span>");
+    let cols: Vec<_> = t.iter().map(|x| (x.range.start.line, x.range.start.character, x.range.end.character, x.depth)).collect();
+    assert_eq!(cols, vec![(0, 5, 8, 0), (0, 11, 12, 1), (0, 16, 19, 0), (1, 13, 17, 0)]);
+}

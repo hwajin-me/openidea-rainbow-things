@@ -11,7 +11,7 @@ pub(crate) fn color_words(
     settings: &Settings,
     path: &str,
     all: &[scanner::WordOccurrence],
-    tag_starts: &std::collections::HashSet<(u32, u32)>,
+    tag_starts: &std::collections::HashSet<(u32, u32), FastHash>,
 ) -> Vec<(Range, Rc<String>)> {
     let ext = crate::settings::file_ext(path);
     // Name-only filters are decided once per distinct name.

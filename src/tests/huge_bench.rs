@@ -394,3 +394,42 @@ fn long_lines_span_follows_the_caret_and_scrolled_ranges() {
     caret(&mock, &mut plugin, &path, 10, 100_002);
     assert!(near(&plugin, 10, 100_000) > 20);
 }
+
+/// Every feature on (backgrounds, all angle brackets, indent tints):
+/// open, caret moves, edits and marks on a normal and a huge file.
+#[test]
+#[ignore]
+fn bench_all_features() {
+    let (mock, mut plugin) = install_and_activate();
+    for (k, v) in [
+        ("preset", "none"), ("maxFileSize", "100000000"), ("variablesBackground", "true"),
+        ("bracketBackgroundOpacity", "35"), ("fallbackBackgroundOpacity", "25"), ("angleBracketsMode", "all"),
+        ("indentOpacity", "20"), ("indentCurrentOpacity", "40"), ("indentErrorOpacity", "50"),
+        ("scopeStyle", "highlight+border"), ("caretMatchStyle", "inverse"),
+    ] {
+        mock.set_setting(k, v);
+    }
+    plugin.reload_settings();
+    let unit = "    /**\n     * @param items the rows\n     */\n    function total(items: Array<Row>, count: number) {\n        for (const item of items) {\n            if (item.qty > count) { sum += item.price * item.qty; }\n        }\n        return <Cell value={sum}>it's {count}</Cell>;\n    }\n";
+    let rounds = std::env::var("ROUNDS").ok().and_then(|r| r.parse().ok()).unwrap_or(3);
+    for (name, size) in [("p.tsx", 3_000_000usize), ("h.tsx", 12_000_000)] {
+        let text = unit.repeat(size / unit.len());
+        let t = std::time::Instant::now();
+        let path = open(&mock, &mut plugin, name, &text);
+        let opened = t.elapsed();
+        let t = std::time::Instant::now();
+        for i in 0..rounds {
+            caret(&mock, &mut plugin, &path, 1000 + i * 3000, 12);
+            marks(&mut plugin, &path, i as u64 + 1);
+        }
+        let carets = t.elapsed() / rounds;
+        let t = std::time::Instant::now();
+        for i in 0..rounds {
+            let edited = format!("{text}// {i}\n");
+            mock.open_editor(&path, "typescriptreact", &edited, &[]);
+            plugin.handle_events(&[Event::FileOpened(path.clone())], &mock.invocation());
+        }
+        let edits = t.elapsed() / rounds;
+        eprintln!("{name} {} MB: open {opened:?}, caret+marks {carets:?}, edit rescan {edits:?}, styled {}", size / 1_000_000, all_styled(&mock, &path).len());
+    }
+}

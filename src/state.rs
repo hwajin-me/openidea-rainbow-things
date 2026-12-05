@@ -330,7 +330,7 @@ impl RainbowThings {
         } else {
             Vec::new()
         };
-        let tag_starts: std::collections::HashSet<(u32, u32)> =
+        let tag_starts: std::collections::HashSet<(u32, u32), crate::words::FastHash> =
             tag_words.iter().map(|(r, _)| (r.start.line, r.start.character)).collect();
         if settings.variables {
             let occ = scanner::words_with_docs(&scanned, 0, text.len(), 0, settings.var_docs);

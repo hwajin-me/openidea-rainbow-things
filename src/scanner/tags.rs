@@ -16,53 +16,47 @@ const VOID_TAGS: &[&str] = &[
 /// Names of opening and closing tags (`<div`, `</div`), colored by depth
 /// like Rainbow Brackets does for HTML/XML. Comments (`<!--`) are skipped.
 pub(crate) fn scan_tags(text: &str) -> Vec<TagName> {
-    let chars: Vec<char> = text.chars().collect();
-    let mut pos = Vec::with_capacity(chars.len() + 1);
-    let (mut line, mut col) = (0u32, 0u32);
-    for c in &chars {
-        pos.push(Position::new(line, col));
-        if *c == '\n' {
-            line += 1;
-            col = 0;
-        } else {
-            col += c.len_utf16() as u32;
+    // Delimiters are ASCII, so bytes are walked directly; a cursor turns
+    // byte offsets (visited in order) into UTF-16 positions.
+    let bytes = text.as_bytes();
+    let mut cur = Cursor::at_line(text, 0, 0);
+    let name_char = |j: usize| -> Option<(char, usize)> {
+        let b = *bytes.get(j)?;
+        if b.is_ascii() {
+            return Some((b as char, 1));
         }
-    }
-    pos.push(Position::new(line, col));
+        text.get(j..)?.chars().next().map(|c| (c, c.len_utf8()))
+    };
     let mut out = Vec::new();
     let mut stack: Vec<String> = Vec::new();
     let mut i = 0;
-    while i < chars.len() {
-        if chars[i] == '<' && chars.get(i + 1..i + 4) == Some(&['!', '-', '-'][..]) {
-            while i < chars.len() && !(chars[i] == '>' && i >= 2 && chars[i - 1] == '-' && chars[i - 2] == '-') {
-                i += 1;
-            }
+    while i < bytes.len() {
+        let Some(n) = memchr_lt(&bytes[i..]) else { break };
+        i += n;
+        if bytes[i + 1..].starts_with(b"!--") {
+            i = text[i + 4..].find("-->").map_or(bytes.len(), |e| i + 4 + e + 3);
             continue;
         }
-        if chars[i] != '<' {
-            i += 1;
-            continue;
-        }
-        let closing = chars.get(i + 1) == Some(&'/');
+        let closing = bytes.get(i + 1) == Some(&b'/');
         let start = i + 1 + closing as usize;
         let mut end = start;
-        while end < chars.len() && (chars[end].is_alphanumeric() || matches!(chars[end], '-' | '_' | ':' | '.' | '!')) {
-            end += 1;
+        while let Some((c, w)) = name_char(end) {
+            if !(c.is_alphanumeric() || matches!(c, '-' | '_' | ':' | '.' | '!')) {
+                break;
+            }
+            end += w;
         }
-        if end == start || !(chars[start].is_alphabetic() || chars[start] == '!') {
+        if end == start || !name_char(start).is_some_and(|(c, _)| c.is_alphabetic() || c == '!') {
             i += 1;
             continue;
         }
-        let name: String = chars[start..end].iter().collect::<String>().to_ascii_lowercase();
-        let mut k = end;
+        let name = text[start..end].to_ascii_lowercase();
         // A tag ends within a few KB; bounding the search keeps text with
         // many stray `<` linear.
-        let limit = (end + 4096).min(chars.len());
-        while k < limit && chars[k] != '>' {
-            k += 1;
-        }
-        let self_closing = k > 0 && chars.get(k - 1) == Some(&'/');
-        let range = Range { start: pos[start], end: pos[end] };
+        let limit = (end + 4096).min(bytes.len());
+        let k = bytes[end..limit].iter().position(|&b| b == b'>').map_or(limit, |n| end + n);
+        let self_closing = k > 0 && bytes.get(k - 1) == Some(&b'/');
+        let range = Range { start: cur.at(start), end: cur.at(end) };
         if closing {
             let at = stack.iter().rposition(|n| *n == name);
             let depth = at.unwrap_or(stack.len());
@@ -79,5 +73,9 @@ pub(crate) fn scan_tags(text: &str) -> Vec<TagName> {
         i = k;
     }
     out
+}
+
+fn memchr_lt(b: &[u8]) -> Option<usize> {
+    b.iter().position(|&c| c == b'<')
 }
 

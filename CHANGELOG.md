@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.12.23
+
+- With every feature on (backgrounds, all angle brackets, indent tints, tags), a 3 MB TSX rescan uses ~29% less CPU:
+  - tag scanning walks bytes with a cursor instead of building a `char` and position array per character;
+  - `#rrggbbaa` tints are built without `format!` (once per indent block and background item);
+  - indent detection works on bytes; tag-start lookup uses FxHash.
+- New ignored benchmark `bench_all_features` (every feature enabled, normal and huge TSX).
+
 ## 0.12.22
 
 - Lexer: 0 disagreements with tree-sitter on comments/strings across ~24k files (JS/TS/TSX/Ruby/Rust/C/Go/Java/Python/Kotlin):
