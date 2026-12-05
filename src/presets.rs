@@ -84,6 +84,46 @@ pub(crate) const PRESETS: &[Preset] = &[
         ],
     ),
     (
+        "ocean",
+        "Calm blues and teals, soft tints.",
+        &[("palette", "ocean"), ("variablesPalette", "soft-variables"), ("indentsPalette", "ocean"), ("indentStyle", "block"), ("indentOpacity", "8"), ("bracketTintOpacity", "16"), ("scopeOpacity", "4")],
+    ),
+    (
+        "forest",
+        "Muted greens and earth tones.",
+        &[("palette", "forest"), ("variablesPalette", "soft-variables"), ("indentsPalette", "forest"), ("indentStyle", "block"), ("indentOpacity", "8"), ("bracketTintOpacity", "16"), ("scopeOpacity", "4")],
+    ),
+    (
+        "nord",
+        "Nord theme colors, guides as thin lines.",
+        &[("palette", "nord"), ("variablesPalette", "nord"), ("indentsPalette", "nord"), ("indentStyle", "line"), ("indentOpacity", "35"), ("bracketTintOpacity", "18"), ("scopeOpacity", "5")],
+    ),
+    (
+        "dracula",
+        "Dracula theme colors.",
+        &[("palette", "dracula"), ("variablesPalette", "dracula"), ("indentsPalette", "dracula"), ("indentStyle", "block"), ("indentOpacity", "9"), ("bracketTintOpacity", "20"), ("scopeOpacity", "6")],
+    ),
+    (
+        "catppuccin",
+        "Catppuccin Mocha pastels.",
+        &[("palette", "catppuccin"), ("variablesPalette", "catppuccin"), ("indentsPalette", "catppuccin"), ("indentStyle", "block"), ("indentOpacity", "8"), ("bracketTintOpacity", "18"), ("scopeOpacity", "5")],
+    ),
+    (
+        "gruvbox",
+        "Gruvbox warm retro colors.",
+        &[("palette", "gruvbox"), ("variablesPalette", "gruvbox"), ("indentsPalette", "gruvbox"), ("indentStyle", "block"), ("indentOpacity", "9"), ("bracketTintOpacity", "18"), ("scopeOpacity", "5")],
+    ),
+    (
+        "solarized-light",
+        "Solarized accents for light themes.",
+        &[("palette", "solarized"), ("variablesPalette", "soft-light"), ("indentsPalette", "solarized"), ("indentStyle", "block"), ("indentOpacity", "10"), ("lightThemeDarken", "0"), ("bracketTintOpacity", "16"), ("scopeOpacity", "6")],
+    ),
+    (
+        "colorblind",
+        "Okabe–Ito colors that stay distinct with color-vision deficiencies.",
+        &[("palette", "okabe-ito"), ("variablesPalette", "okabe-ito"), ("indentsPalette", "okabe-ito"), ("indentStyle", "line"), ("indentOpacity", "45"), ("bracketTintOpacity", "22"), ("scopeOpacity", "6")],
+    ),
+    (
         "vivid",
         "High contrast: saturated colors and stronger tints.",
         &[("palette", "vivid"), ("indentOpacity", "30"), ("scopeOpacity", "14"), ("caretMatchOpacity", "60")],

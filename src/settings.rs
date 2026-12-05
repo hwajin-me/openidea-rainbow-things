@@ -93,6 +93,8 @@ pub(crate) struct Settings {
     pub(crate) indent_auto: bool,
     /// Indent background opacity percentage.
     pub(crate) indent_opacity: u32,
+    /// Opacity of wrong-indent highlights; 0 follows `indent_opacity` (at least 40).
+    pub(crate) indent_error_opacity: u32,
     /// Optional color for partial indent blocks.
     pub(crate) indent_error: Option<String>,
     // Variables
@@ -216,7 +218,10 @@ impl Settings {
                 0
             },
             indent_current: if s_bool("indentHighlightCurrent", true) {
-                s_num("indentCurrentOpacity", 30.0, 1.0, 100.0) as u32
+                match host::setting_number("indentCurrentOpacity").map(f64::round) {
+                    Some(v) if v > 0.0 => v.min(100.0) as u32,
+                    _ => preset_value("indentCurrentOpacity").and_then(|v| v.parse().ok()).unwrap_or(30),
+                }
             } else {
                 0
             },
@@ -299,13 +304,16 @@ impl Settings {
             indent_opacity: {
                 // 25 (block) and 70 (line) both count as the default.
                 let style_default = if s_str("indentStyle", "block") == "line" { 70.0 } else { 25.0 };
+                // 0 means "from the preset / style"; any other value always wins,
+                // even one that happens to equal a default.
                 match host::setting_number("indentOpacity").map(f64::round) {
-                    Some(v) if v != 25.0 && v != 70.0 => v,
+                    Some(v) if v > 0.0 => v,
                     _ => preset_value("indentOpacity").and_then(|v| v.parse().ok()).unwrap_or(style_default),
                 }
                 .clamp(1.0, 100.0) as u32
             },
             indent_error,
+            indent_error_opacity: s_num("indentErrorOpacity", 0.0, 0.0, 100.0) as u32,
             variables: s_bool("variables", true),
             var_palette: {
                 let name = s_str("variablesPalette", "variables");

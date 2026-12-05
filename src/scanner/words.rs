@@ -85,7 +85,9 @@ pub(crate) fn scan_words_range<'a>(s: &Scanned<'a>, from: usize, to: usize, line
         let p1 = b >= 1 && bytes[b - 1] == b':';
         let p2 = |pat: &[u8]| b >= 2 && &bytes[b - 2..b] == pat;
         let typed = (p1 && !p2(b"::"))
-            || p2(b"->")
+            // `-> T` is a return type, but `x -> x` (Kotlin/Java lambdas) is not:
+            // lowercase return types are primitives, which are keywords anyway.
+            || (p2(b"->") && word.starts_with(|c: char| c.is_uppercase()))
             || next == Some(b'<') && !call
             || bytes.get(k..k + 2) == Some(&b"::"[..]);
         out.push(WordOccurrence {

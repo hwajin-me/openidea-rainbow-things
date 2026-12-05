@@ -245,3 +245,33 @@ fn language_names_disable_and_generator_extends_palette() {
     assert_ne!(s.bracket_palette[3], s.bracket_palette[0]);
 }
 
+
+#[test]
+fn indent_opacity_set_by_hand_beats_presets_even_at_old_defaults() {
+    let (mock, mut plugin) = install_and_activate();
+    mock.set_setting("preset", "\"comfort\"");
+    plugin.settings = None;
+    assert_eq!(plugin.settings().indent_opacity, 7, "preset value while left at 0");
+    for v in [25, 70, 3] {
+        mock.set_setting("indentOpacity", &v.to_string());
+        plugin.settings = None;
+        assert_eq!(plugin.settings().indent_opacity, v);
+    }
+    mock.set_setting("indentCurrentOpacity", "30");
+    mock.set_setting("indentErrorOpacity", "15");
+    plugin.settings = None;
+    let s = plugin.settings();
+    assert_eq!((s.indent_current, s.indent_error_opacity), (30, 15));
+}
+
+#[test]
+fn every_preset_uses_known_palettes() {
+    let names: Vec<_> = crate::palette::names().collect();
+    for (preset, _, values) in crate::presets::PRESETS {
+        for (k, v) in values.iter() {
+            if k.ends_with("alette") {
+                assert!(names.contains(v), "{preset}: unknown palette {v}");
+            }
+        }
+    }
+}

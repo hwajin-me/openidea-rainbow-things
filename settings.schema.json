@@ -13,6 +13,14 @@
         "minimal",
         "focus",
         "intellij",
+        "ocean",
+        "forest",
+        "nord",
+        "dracula",
+        "catppuccin",
+        "gruvbox",
+        "solarized-light",
+        "colorblind",
         "vivid"
       ],
       "group": "0. Preset"
@@ -45,6 +53,7 @@
         "soft-variables",
         "soft-light",
         "night",
+        "okabe-ito",
         "monochrome",
         "indent-soft",
         "generated",
@@ -555,6 +564,7 @@
         "soft-variables",
         "soft-light",
         "night",
+        "okabe-ito",
         "monochrome",
         "indent-soft",
         "generated",
@@ -592,10 +602,10 @@
     },
     "indentOpacity": {
       "type": "integer",
-      "title": "Indent opacity (%)",
-      "description": "Default 70 for 'line', 25 for 'block'.",
-      "default": 25,
-      "minimum": 1,
+      "title": "Indent rainbow opacity",
+      "description": "Opacity (%) of indent tints or guides. 0 = from the preset (blocks 25, lines 70 without one); any other value always wins.",
+      "default": 0,
+      "minimum": 0,
       "maximum": 100,
       "group": "4. Indents"
     },
@@ -609,10 +619,11 @@
     "indentCurrentOpacity": {
       "type": "number",
       "title": "Current indent block opacity (%)",
-      "default": 30,
-      "minimum": 1,
+      "default": 0,
+      "minimum": 0,
       "maximum": 100,
-      "group": "4. Indents"
+      "group": "4. Indents",
+      "description": "Opacity (%) of the caret's indent guide. 0 = from the preset (30)."
     },
     "indentErrorHighlight": {
       "type": "boolean",
@@ -627,6 +638,14 @@
       "description": "#rrggbb color for partial indentation.",
       "default": "#ff1744",
       "group": "4. Indents"
+    },
+    "indentErrorOpacity": {
+      "type": "integer",
+      "title": "Wrong-indent opacity",
+      "description": "Opacity (%) of wrong-indent highlights. 0 = indent opacity, at least 40.",
+      "default": 0,
+      "minimum": 0,
+      "maximum": 100
     },
     "indentIgnoreLinesStartingWith": {
       "type": "string",
@@ -699,6 +718,7 @@
         "soft-variables",
         "soft-light",
         "night",
+        "okabe-ito",
         "monochrome",
         "indent-soft",
         "generated",

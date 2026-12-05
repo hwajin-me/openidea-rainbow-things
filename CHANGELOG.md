@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.12.4
+- Indent rainbow opacity is always adjustable: `indentOpacity` / `indentCurrentOpacity` 0 = from the preset, any other value wins (setting 25 or 70 used to be overridden by presets). New `indentErrorOpacity`.
+- New presets: `ocean`, `forest`, `nord`, `dracula`, `catppuccin`, `gruvbox`, `solarized-light`, `colorblind` (new Okabe–Ito palette).
+- Kotlin/Java lambdas: the body after `x ->` is colored (it was taken for a return type).
+- Saturated colors get a lighter doc-parameter tint, so the comment text stays readable.
+
 ## 0.12.3
 - Doc-comment parameters (`@param x`, `@param {T} x`, PHPDoc `Type $x`, KDoc `[x]`) take their variable's color.
 - Variable colors keep away from the theme's keyword, function, string and number hues (`variablesAvoidColors`, `variablesAvoidHue`).

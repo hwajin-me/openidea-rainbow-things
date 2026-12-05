@@ -147,3 +147,11 @@ fn php_comparisons_are_not_macros() {
     let names: Vec<_> = colored.iter().filter_map(|(r, _)| w.iter().find(|x| x.range == *r).map(|x| x.text)).collect();
     assert_eq!(names, ["limit", "count", "ok"], "`<?php` is skipped and `x !==` is not a macro");
 }
+
+#[test]
+fn lambda_bodies_after_thin_arrows_are_variables() {
+    let w = crate::scanner::scan_words("values.filter { value -> value > floor }\nfn f() -> Option<u8> {}\n");
+    let after: Vec<_> = w.iter().filter(|w| !w.typed).map(|w| w.text).collect();
+    assert_eq!(after.iter().filter(|t| **t == "value").count(), 2, "{after:?}");
+    assert!(w.iter().any(|w| w.text == "Option" && w.typed));
+}

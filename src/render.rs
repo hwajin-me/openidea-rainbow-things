@@ -108,7 +108,10 @@ impl RainbowThings {
         // the text color in every language.
         let from = state.doc_words.partition_point(|(r, _)| r.start.line < lo);
         for (r, c) in state.doc_words[from..].iter().take_while(|(r, _)| r.start.line <= hi).take(MAX_ITEMS / 4) {
-            items.push(deco(*r, Some(c.to_string()), Some(with_alpha(c, settings.var_doc_tint))));
+            // Saturated colors get two thirds of the tint, so the comment text
+            // on top stays readable.
+            let tint = if crate::palette::saturation(c) > 0.6 { settings.var_doc_tint * 2 / 3 } else { settings.var_doc_tint };
+            items.push(deco(*r, Some(c.to_string()), Some(with_alpha(c, tint))));
         }
         let from = window.map_or(0, |(lo, _)| state.indents.partition_point(|b| b.range.start.line < lo));
         for b in &state.indents[from..] {
@@ -136,7 +139,7 @@ impl RainbowThings {
     /// Build the styled decoration for one indent block.
     pub(crate) fn indent_item(settings: &Settings, b: &scanner::IndentBlock) -> StyledDecoration {
         let bg = match (&settings.indent_error, b.partial) {
-            (Some(err), true) => with_alpha(err, settings.indent_opacity.max(40)),
+            (Some(err), true) => with_alpha(err, if settings.indent_error_opacity > 0 { settings.indent_error_opacity } else { settings.indent_opacity.max(40) }),
             _ => with_alpha(color_for_depth(&settings.indent_palette, settings.colors, b.level), settings.indent_opacity),
         };
         let mut range = b.range;

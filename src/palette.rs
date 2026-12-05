@@ -36,6 +36,8 @@ pub(crate) const PALETTES: &[(&str, &[&str])] = &[
     ("night", &["#a08a5c", "#a68ca8", "#8097b0", "#7fa08a", "#ad8875", "#a8848c"]),
     // Indent tints: clear hues meant for low alpha, so depth stays readable.
     ("indent-soft", &["#e0c75a", "#6fcf8a", "#c77dd6", "#5ab8d6"]),
+    // Okabe–Ito: told apart with every common color-vision deficiency.
+    ("okabe-ito", &["#e69f00", "#56b4e9", "#009e73", "#f0e442", "#0072b2", "#d55e00", "#cc79a7"]),
     ("monochrome", &["#e0e0e0", "#bdbdbd", "#9e9e9e", "#757575", "#616161"]),
 ];
 
