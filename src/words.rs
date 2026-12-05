@@ -15,7 +15,8 @@ pub(crate) fn color_words(
 ) -> Vec<(Range, Rc<String>)> {
     let ext = crate::settings::file_ext(path);
     // Name-only filters are decided once per distinct name.
-    let mut ids: HashMap<&str, Option<u32>, FastHash> = HashMap::default();
+    let mut table = NameTable::new();
+    let mut ids: Vec<Option<u32>> = Vec::new();
     let mut names: Vec<&str> = Vec::new();
     let mut occ: Vec<(Range, u32)> = Vec::with_capacity(all.len());
     for w in all {
@@ -25,19 +26,19 @@ pub(crate) fn color_words(
         {
             continue;
         }
-        let id = *ids.entry(w.text).or_insert_with(|| {
+        let (slot, new) = table.intern(w.text);
+        if new {
             let t = w.text;
             let skip = t.chars().count() < settings.var_min_len
                 || (settings.var_skip_keywords && is_keyword(t, &ext))
                 || (settings.var_skip_capitalized && t.starts_with(|c: char| c.is_uppercase()))
                 || t.chars().all(|c| c == '_');
-            if skip {
-                return None;
-            }
-            names.push(t);
-            Some(names.len() as u32 - 1)
-        });
-        if let Some(id) = id {
+            ids.push((!skip).then(|| {
+                names.push(t);
+                names.len() as u32 - 1
+            }));
+        }
+        if let Some(id) = ids[slot as usize] {
             occ.push((w.range, id));
         }
     }
@@ -109,6 +110,11 @@ fn neighbor_graph(occ: &[(Range, u32)], names: usize, span: u32) -> Vec<Vec<u32>
                 last_line[front.1 as usize] = None;
             }
         }
+        // Already queued on this line: every pair with the names queued
+        // now was recorded when the later of the two was queued.
+        if last_line[id as usize] == Some(line) {
+            continue;
+        }
         for &(l, other) in &recent {
             if other != id && last_line[other as usize] == Some(l) {
                 if let Some(seen) = seen.as_mut() {
@@ -125,13 +131,11 @@ fn neighbor_graph(occ: &[(Range, u32)], names: usize, span: u32) -> Vec<Vec<u32>
             }
         }
         // Seen again: its old entry goes stale and a fresh one is queued.
-        if last_line[id as usize] != Some(line) {
-            if last_line[id as usize].is_none() {
-                live += 1;
-            }
-            last_line[id as usize] = Some(line);
-            recent.push_back((line, id));
+        if last_line[id as usize].is_none() {
+            live += 1;
         }
+        last_line[id as usize] = Some(line);
+        recent.push_back((line, id));
     }
     for list in &mut neighbors {
         list.sort_unstable();
@@ -153,6 +157,94 @@ fn push_neighbor(list: &mut Vec<u32>, limit: &mut u32, other: u32) {
         list.sort_unstable();
         list.dedup();
         *limit = (list.len() as u32 * 2).max(64);
+    }
+}
+
+/// Distinct names in order of first use, keyed by their bytes: a name of up
+/// to 16 bytes is held whole in two words, so a lookup is a few loads and
+/// compares (no hashing through `Hasher`, no `memcmp`).
+struct NameTable<'a> {
+    slots: Vec<NameSlot>,
+    /// Names by id, for keys longer than 16 bytes.
+    names: Vec<&'a str>,
+}
+
+#[derive(Clone, Copy)]
+struct NameSlot {
+    a: u64,
+    b: u64,
+    len: u32,
+    /// `u32::MAX` when empty.
+    id: u32,
+}
+
+const EMPTY_SLOT: NameSlot = NameSlot { a: 0, b: 0, len: 0, id: u32::MAX };
+
+/// Two words that identify a name of up to 16 bytes (overlapping loads of
+/// its first and last bytes), and its hash. Longer names add a middle word
+/// to the hash and compare in full.
+#[inline]
+fn name_key(s: &[u8]) -> (u64, u64, u64) {
+    let n = s.len();
+    let word8 = |at: usize| u64::from_le_bytes(s[at..at + 8].try_into().unwrap());
+    let word4 = |at: usize| u64::from(u32::from_le_bytes(s[at..at + 4].try_into().unwrap()));
+    let (a, b, mid) = if n >= 8 {
+        (word8(0), word8(n - 8), if n > 16 { word8(n / 2 - 4) } else { 0 })
+    } else if n >= 4 {
+        (word4(0), word4(n - 4), 0)
+    } else {
+        (s.iter().rev().fold(0u64, |k, &c| k << 8 | u64::from(c)), 0, 0)
+    };
+    let h = (a ^ b.rotate_left(23) ^ mid.rotate_left(41) ^ (n as u64)).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+    (a, b, h ^ (h >> 29))
+}
+
+impl<'a> NameTable<'a> {
+    fn new() -> Self {
+        NameTable { slots: vec![EMPTY_SLOT; 1024], names: Vec::new() }
+    }
+
+    /// The id of `name` (ids count up from 0 in order of first use), and
+    /// whether it was new.
+    #[inline]
+    fn intern(&mut self, name: &'a str) -> (u32, bool) {
+        let bytes = name.as_bytes();
+        let (a, b, h) = name_key(bytes);
+        let len = bytes.len() as u32;
+        let mask = self.slots.len() - 1;
+        let mut k = h as usize & mask;
+        loop {
+            let slot = self.slots[k];
+            if slot.id == u32::MAX {
+                break;
+            }
+            if slot.a == a && slot.b == b && slot.len == len && (len <= 16 || self.names[slot.id as usize] == name) {
+                return (slot.id, false);
+            }
+            k = (k + 1) & mask;
+        }
+        let id = self.names.len() as u32;
+        self.names.push(name);
+        self.slots[k] = NameSlot { a, b, len, id };
+        if self.names.len() * 2 > self.slots.len() {
+            self.grow();
+        }
+        (id, true)
+    }
+
+    #[cold]
+    fn grow(&mut self) {
+        let mut slots = vec![EMPTY_SLOT; self.slots.len() * 2];
+        let mask = slots.len() - 1;
+        for (id, &name) in self.names.iter().enumerate() {
+            let (a, b, h) = name_key(name.as_bytes());
+            let mut k = h as usize & mask;
+            while slots[k].id != u32::MAX {
+                k = (k + 1) & mask;
+            }
+            slots[k] = NameSlot { a, b, len: name.len() as u32, id: id as u32 };
+        }
+        self.slots = slots;
     }
 }
 
@@ -310,4 +402,99 @@ mod graph_tests {
         assert!(g.iter().all(|l| l.len() < 40));
         assert!(g.iter().all(|l| l.capacity() < 4096), "lists grew with occurrences");
     }
+}
+
+#[cfg(test)]
+mod golden_tests {
+    use super::*;
+    use std::hash::Hasher;
+
+    /// Deterministic texts: code in several styles, doc tags, non-ASCII
+    /// names and random mixes of tricky fragments.
+    fn texts() -> Vec<String> {
+        let mut v: Vec<String> = vec![
+            "/**\n * @param {Item[]} items the list\n * @param count how many\n */\nfunction f(items, count) { return items.length + count; }\n".into(),
+            "<?php\n/**\n * @param int|null $limit max\n * @param \\App\\User $user\n */\nfunction g(?int $limit, $user) { return $limit + $user->id; }\n".into(),
+            "/// Sums.\n///\n/// * `left` - first\n/// * `right` - second\nfn add(left: u32, right: u32) -> u32 { let total = left + right; total }\n".into(),
+            "/** Doubles [value] and [Other]. @param[in,out] buf data */\nfun twice(value: Int, buf: Buf): Int = value * 2 + buf.size\n".into(),
+            "def naïve(größe, 日本):\n    # @param größe size\n    return größe + 日本 * 😀len\n".into(),
+        ];
+        let frags = ["foo", "Bar", "_x", "é", "naïve", "日本", "😀", " ", "  ", "\n", "\t", "(", ")", "!", "!(", "::", ":", "->", "<", "<T>", "=>", "{", "}", "[", "]", "`", "@", "\\", "$", "?", ",", ";", "\"", "'", "/*", "*/", "//", "#", "*", "/**\n * @param ", "@param[in]", "@param[\n", "@param {T} ", "@param int|null $", " * `", "/// * `", "//! - `", "[lower]", "[Upper]", "fn ", "function ", "def ", "let ", "const ", "123", "0x1F", "#{", "x?: ", "): ", "a ? b : c", "a < b", "Foo::bar", "Vec<u8>", "<div>", "</div>", "text", "item", "count", "qty", "total"];
+        let mut seed = 0x2545_f491_4f6c_dd1du64;
+        let mut rnd = || {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            seed
+        };
+        for _ in 0..300 {
+            let len = (rnd() % 400) as usize;
+            let mut t = String::new();
+            for _ in 0..len {
+                t.push_str(frags[(rnd() % frags.len() as u64) as usize]);
+            }
+            v.push(t);
+        }
+        let mut big = String::new();
+        for i in 0..6000 {
+            big.push_str(&format!("let name_{i} = some_quite_long_identifier_{}_suffix + v{};\n", i % 700, i % 13));
+        }
+        v.push(big);
+        v
+    }
+
+    fn feed_range(h: &mut FxHasher, r: &Range) {
+        for x in [r.start.line, r.start.character, r.end.line, r.end.character] {
+            h.write_u32(x);
+        }
+    }
+
+    fn variants(base: &Settings) -> Vec<Settings> {
+        (0..6)
+            .map(|k| {
+                let mut s = base.clone();
+                s.var_distinct = k % 2 == 0;
+                s.var_skip_calls = k % 3 == 0;
+                s.var_skip_types = k != 1;
+                s.var_min_len = 1 + k % 3;
+                s.var_colors = [12, 3, 2, 7, 1, 30][k];
+                s.var_neighbor_lines = [4, 0, 1, 8, 2, 40][k];
+                s
+            })
+            .collect()
+    }
+
+    /// Colors per occurrence (and the occurrences themselves) for every
+    /// text, language and setting variant are unchanged: a fingerprint of
+    /// the output from before the scan and the coloring were reworked.
+    #[test]
+    fn word_colors_match_golden_fingerprint() {
+        let _mock = openidea_plugin::mock::MockHost::install();
+        let variants = variants(&Settings::load());
+        let mut h = FxHasher::default();
+        for text in texts() {
+            for p in ["a.ts", "a.rs", "a.py", "a.php", "a.kt"] {
+                let sc = crate::scanner::scan(&text, &crate::scanner::Lang::for_path(p), Default::default());
+                let w = crate::scanner::words_with_docs(&sc, 0, text.len(), 0, true);
+                for o in &w {
+                    feed_range(&mut h, &o.range);
+                    h.write(o.text.as_bytes());
+                    h.write_u8(u8::from(o.call) | u8::from(o.typed) << 1 | u8::from(o.doc) << 2);
+                }
+                let tags: std::collections::HashSet<(u32, u32), FastHash> = w.iter().step_by(9).map(|o| (o.range.start.line, o.range.start.character)).collect();
+                for s in &variants {
+                    for c in [color_words(s, p, &w, &Default::default()), color_words(s, p, &w, &tags)] {
+                        h.write_usize(c.len());
+                        for (r, color) in &c {
+                            feed_range(&mut h, r);
+                            h.write(color.as_bytes());
+                        }
+                    }
+                }
+            }
+        }
+        assert_eq!(h.finish(), GOLDEN);
+    }
+
+    const GOLDEN: u64 = 18_071_797_483_636_726_981;
 }
