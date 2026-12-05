@@ -15,7 +15,7 @@ pub(crate) fn color_words(
 ) -> Vec<(Range, Rc<String>)> {
     let ext = path.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
     // Name-only filters are decided once per distinct name.
-    let mut ids: HashMap<&str, Option<u32>> = HashMap::new();
+    let mut ids: HashMap<&str, Option<u32>, FastHash> = HashMap::default();
     let mut names: Vec<&str> = Vec::new();
     let mut occ: Vec<(Range, u32)> = Vec::with_capacity(all.len());
     for w in all {
@@ -86,6 +86,10 @@ const MAX_RECENT_NAMES: usize = 48;
 /// sorted, no duplicates). `occ` is in text order.
 fn neighbor_graph(occ: &[(Range, u32)], names: usize, span: u32) -> Vec<Vec<u32>> {
     let mut neighbors: Vec<Vec<u32>> = vec![Vec::new(); names];
+    let mut limits: Vec<u32> = vec![64; names];
+    // Pairs already recorded, as a bit matrix while it stays small (4,096
+    // names: 2 MiB); past that, lists are compacted as they grow.
+    let mut seen: Option<Vec<u64>> = (names <= 4096).then(|| vec![0u64; (names * names).div_ceil(64)]);
     // Names seen recently, oldest first, with the line they were last seen
     // on. An entry is stale once `last_line` says the name moved on.
     let mut recent: std::collections::VecDeque<(u32, u32)> = std::collections::VecDeque::new();
@@ -107,8 +111,17 @@ fn neighbor_graph(occ: &[(Range, u32)], names: usize, span: u32) -> Vec<Vec<u32>
         }
         for &(l, other) in &recent {
             if other != id && last_line[other as usize] == Some(l) {
-                push_neighbor(&mut neighbors[id as usize], other);
-                push_neighbor(&mut neighbors[other as usize], id);
+                if let Some(seen) = seen.as_mut() {
+                    // Each pair once: no list grows past its distinct names.
+                    let (a, b) = (id as usize, other as usize);
+                    let bit = a.min(b) * names + a.max(b);
+                    if seen[bit >> 6] >> (bit & 63) & 1 == 1 {
+                        continue;
+                    }
+                    seen[bit >> 6] |= 1 << (bit & 63);
+                }
+                push_neighbor(&mut neighbors[id as usize], &mut limits[id as usize], other);
+                push_neighbor(&mut neighbors[other as usize], &mut limits[other as usize], id);
             }
         }
         // Seen again: its old entry goes stale and a fresh one is queued.
@@ -127,15 +140,56 @@ fn neighbor_graph(occ: &[(Range, u32)], names: usize, span: u32) -> Vec<Vec<u32>
     neighbors
 }
 
-/// Add a neighbor, compacting duplicates whenever the list doubles: two
-/// names seen together a million times stay one entry, not a million.
-fn push_neighbor(list: &mut Vec<u32>, other: u32) {
+/// Add a neighbor. Duplicates are compacted once the list reaches `limit`,
+/// which then doubles past what is left: two names seen together a million
+/// times stay one entry, and a list of many distinct names is not sorted
+/// again on every few pushes.
+fn push_neighbor(list: &mut Vec<u32>, limit: &mut u32, other: u32) {
+    if list.last() == Some(&other) {
+        return;
+    }
     list.push(other);
-    if list.len() >= 64 && list.len().is_power_of_two() {
+    if list.len() as u32 >= *limit {
         list.sort_unstable();
         list.dedup();
+        *limit = (list.len() as u32 * 2).max(64);
     }
 }
+
+/// FxHash: names are short and not attacker-chosen, so SipHash's DoS
+/// protection only costs time here.
+#[derive(Default, Clone, Copy)]
+pub(crate) struct FxHasher(u64);
+
+impl std::hash::Hasher for FxHasher {
+    fn write(&mut self, bytes: &[u8]) {
+        let (chunks, rest) = bytes.as_chunks::<8>();
+        for c in chunks {
+            self.add(u64::from_le_bytes(*c));
+        }
+        for &b in rest {
+            self.add(u64::from(b));
+        }
+    }
+    fn write_u8(&mut self, b: u8) {
+        self.add(u64::from(b));
+    }
+    fn write_usize(&mut self, n: usize) {
+        self.add(n as u64);
+    }
+    fn finish(&self) -> u64 {
+        self.0
+    }
+}
+
+impl FxHasher {
+    #[inline]
+    fn add(&mut self, v: u64) {
+        self.0 = (self.0.rotate_left(5) ^ v).wrapping_mul(0x51_7c_c1_b7_27_22_0a_95);
+    }
+}
+
+pub(crate) type FastHash = std::hash::BuildHasherDefault<FxHasher>;
 
 /// Distance in degrees between two hues on the color wheel.
 fn hue_distance(a: f32, b: f32) -> f32 {

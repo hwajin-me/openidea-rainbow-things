@@ -127,9 +127,10 @@ fn bench_indents_and_variables() {
     let indents = t.elapsed();
     let t = std::time::Instant::now();
     let w = crate::scanner::words_with_docs(&sc, 0, src.len(), 0, true);
+    let words = t.elapsed();
     let colored = color_words(&s, "a.ts", &w, &Default::default());
     let vars = t.elapsed();
-    println!("{lines} lines, {} MB: lex {scan:?}, indents {indents:?} ({} blocks), variables {vars:?} ({} colored)", src.len() >> 20, ind.len(), colored.len());
+    println!("{lines} lines, {} MB: lex {scan:?}, indents {indents:?} ({} blocks), variables {vars:?} (words {words:?}; {} colored)", src.len() >> 20, ind.len(), colored.len());
 }
 
 /// Scan every source file under `RAINBOW_CORPUS` and report brackets left
@@ -189,4 +190,19 @@ fn bench_index_throughput() {
     let br = t.elapsed();
     let mb = text.len() as f64 / 1e6;
     eprintln!("{mb:.0} MB: lex {lex:?} ({:.0} MB/s), brackets {br:?} ({:.0} MB/s), open {}", mb / lex.as_secs_f64(), mb / br.as_secs_f64(), run.stack.len());
+}
+
+#[test]
+#[ignore]
+fn profile_variables_loop() {
+    let unit = "    /**\n     * @param items the rows\n     */\n    function total(items, count) {\n        for (const item of items) {\n            if (item.qty > count) { sum += item.price * item.qty; }\n        }\n    }\n";
+    let src = unit.repeat(crate::huge::HUGE_BYTES / unit.len() - 1);
+    let (_mock, mut plugin) = install_and_activate();
+    plugin.settings = None;
+    let s = plugin.settings();
+    let sc = crate::scanner::scan(&src, &crate::scanner::Lang::for_path("a.ts"), s.skip);
+    for _ in 0..60 {
+        let w = crate::scanner::words_with_docs(&sc, 0, src.len(), 0, true);
+        std::hint::black_box(color_words(&s, "a.ts", &w, &Default::default()));
+    }
 }

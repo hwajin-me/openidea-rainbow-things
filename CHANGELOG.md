@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.12.15
+- Variable coloring uses ~28% less CPU (a 3 MB file: ~60 → ~40 ms per full scan):
+  - line/column positions are counted over whole slices instead of byte by byte;
+  - name lookups use FxHash instead of SipHash;
+  - neighbor pairs are recorded once through a bit matrix (up to 4,096 names), so lists are no longer re-sorted while scanning.
+- New ignored profiling loop `profile_variables_loop`.
+
 ## 0.12.14
 - Faster bracket scanning: bytes that cannot be brackets, arrows or closures are skipped through a lookup table (huge-file indexing ~240 → ~400 MB/s; the 2M-line benchmark uses ~30% less CPU).
 - Comments and strings are marked 64 bytes at a time instead of byte by byte.

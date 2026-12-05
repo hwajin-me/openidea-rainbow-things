@@ -262,16 +262,21 @@ impl<'a> Cursor<'a> {
 
     /// Position of byte `j` (a char boundary at or after the last one asked).
     fn at(&mut self, j: usize) -> Position {
-        while self.i < j {
-            let b = self.bytes[self.i];
-            if b == b'\n' {
-                self.line += 1;
-                self.col = 0;
-            } else if b & 0xC0 != 0x80 {
-                // A char start: 4-byte UTF-8 chars are 2 UTF-16 units.
-                self.col += if b >= 0xF0 { 2 } else { 1 };
-            }
-            self.i += 1;
+        if self.i < j {
+            let span = &self.bytes[self.i..j];
+            // Whole-slice counts vectorize; only the part after the last
+            // line break adds to the column.
+            let rest = match span.iter().rposition(|&b| b == b'\n') {
+                Some(nl) => {
+                    self.line += span[..=nl].iter().filter(|&&b| b == b'\n').count() as u32;
+                    self.col = 0;
+                    &span[nl + 1..]
+                }
+                None => span,
+            };
+            // Char starts count one UTF-16 unit; 4-byte chars count two.
+            self.col += rest.iter().map(|&b| u32::from(b & 0xC0 != 0x80) + u32::from(b >= 0xF0)).sum::<u32>();
+            self.i = j;
         }
         Position::new(self.line, self.col)
     }

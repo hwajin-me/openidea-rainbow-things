@@ -1,7 +1,7 @@
 use super::*;
 
 /// One occurrence of an identifier-like word.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct WordOccurrence<'a> {
     /// Editor range using UTF-16 columns.
     pub(crate) range: Range,
