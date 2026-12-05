@@ -89,6 +89,22 @@ fn large_files_publish_a_window_around_the_caret() {
     assert!(!s.is_empty());
 }
 
+#[test]
+fn dense_window_stays_centered_on_the_caret() {
+    let (mock, mut plugin) = install_and_activate();
+    mock.set_setting("variables", "false");
+    mock.set_setting("bracketBackgroundOpacity", "30");
+    // About 20 brackets a line: 1,200 lines would be far over the limit.
+    let text = "f((a[1]), (b[2]), {c}, (d[3]), [e], (g))\n".repeat(20000);
+    let path = open(&mock, &mut plugin, "dense.rs", &text);
+    caret(&mock, &mut plugin, &path, 10000, 0);
+    let s = all_styled(&mock, &path);
+    assert!(s.len() <= MAX_ITEMS && s.len() > MAX_ITEMS / 2, "{}", s.len());
+    let above = s.iter().filter(|i| i.range.start.line < 10000).count();
+    let below = s.iter().filter(|i| i.range.start.line > 10000).count();
+    assert!(above > 0 && below > 0 && above.abs_diff(below) * 4 < s.len(), "above {above}, below {below}");
+}
+
 /// Indent rainbow and rainbow variables on the largest fully scanned file
 /// (just under the huge-file limit): what every edit costs.
 #[test]

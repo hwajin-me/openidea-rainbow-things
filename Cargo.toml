@@ -1,6 +1,6 @@
 [package]
 name = "openidea-plugin-hwajin-rainbow-things"
-version = "0.12.12"
+version = "0.12.13"
 edition = "2024"
 publish = false
 

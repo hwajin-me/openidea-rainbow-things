@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.12.13
+- Huge and large files color 600 lines on each side of the caret (was 300). The host does not ask plugins for colors on files over about 5 MB and reports no scrolling, so this range follows the caret.
+- When the range holds more than the host's 10,000 decorations per file, it is narrowed evenly around the caret instead of being cut off below some line.
+
 ## 0.12.12
 - Huge files use less memory:
   - Line offsets are stored for every 16th line (0.5 MB instead of 8 MB for 2M lines); the lines between are found by a short forward search.

@@ -13,7 +13,7 @@ pub(crate) const CHECKPOINT_LINES: u32 = 256;
 /// Deepest bracket nesting a huge-file index tracks.
 pub(crate) const MAX_OPEN_DEPTH: usize = 128;
 /// Lines on each side of the caret in that window.
-pub(crate) const WINDOW_LINES: u32 = 300;
+pub(crate) const WINDOW_LINES: u32 = 600;
 
 /// Lines between stored line offsets.
 const LINE_STRIDE: u32 = 16;

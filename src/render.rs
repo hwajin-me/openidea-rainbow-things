@@ -60,10 +60,34 @@ impl RainbowThings {
         // Large files: the editor slows down with tens of thousands of
         // backgrounds, so only lines around the caret get them. The window
         // is applied before any item is built or cloned.
-        let window = (total > WINDOW_THRESHOLD).then_some(state.window);
+        let window = (total > WINDOW_THRESHOLD).then(|| Self::fit_window(state, bracket_items));
         let mut items = Self::all_static(settings, state, marked, forced, window);
         items.truncate(MAX_ITEMS - 16);
         items
+    }
+
+    /// The state's window, narrowed around the caret until its items fit
+    /// the host's per-file limit: a dense file then loses lines at both
+    /// ends instead of everything below some point.
+    fn fit_window(state: &FileState, bracket_items: bool) -> (u32, u32) {
+        let count = |lo: u32, hi: u32| {
+            let n = |starts: &dyn Fn(u32) -> usize| starts(hi + 1) - starts(lo);
+            let mut c = n(&|l| state.indents.partition_point(|b| b.range.start.line < l))
+                + n(&|l| state.backgrounds.partition_point(|b| b.range.start.line < l))
+                + n(&|l| state.doc_words.partition_point(|(r, _)| r.start.line < l));
+            if bracket_items {
+                c += n(&|l| state.brackets.partition_point(|b| b.range.start.line < l))
+                    + n(&|l| state.arrows.partition_point(|(r, _)| r.start.line < l));
+            }
+            c
+        };
+        let (lo, hi) = state.window;
+        let center = state.caret_pos.map_or(lo + (hi - lo) / 2, |(l, _)| l.clamp(lo, hi));
+        let (mut up, mut down) = (center - lo, hi - center);
+        while (up > 0 || down > 0) && count(center - up, center + down) > MAX_ITEMS - 16 {
+            (up, down) = (up * 3 / 4, down * 3 / 4);
+        }
+        (center - up, center + down)
     }
 
     fn all_static(
