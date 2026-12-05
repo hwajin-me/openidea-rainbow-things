@@ -1,0 +1,37 @@
+name: Release
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-wasip2
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test --release
+      - name: Check version matches tag
+        run: |
+          v="${GITHUB_REF_NAME#v}"
+          grep -q "^version = \"$v\"" plugin.toml
+          grep -q "^version = \"$v\"" Cargo.toml
+      - run: cargo build --release --target wasm32-wasip2
+      - name: Package
+        run: |
+          v="${GITHUB_REF_NAME#v}"
+          d="hwajin.rainbow-things-$v"
+          mkdir -p "$d/dist"
+          cp plugin.toml settings.schema.json settings-preview.schema.json README.md "$d/"
+          cp target/wasm32-wasip2/release/openidea_plugin_hwajin_rainbow_things.wasm "$d/dist/plugin.wasm"
+          tar czf "$d.tar.gz" "$d"
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v="${GITHUB_REF_NAME#v}"
+          notes=$(awk "/^## $v/{f=1;next} /^## /{f=0} f" CHANGELOG.md)
+          gh release create "$GITHUB_REF_NAME" "hwajin.rainbow-things-$v.tar.gz" --title "Rainbow Things $v" --notes "$notes"
