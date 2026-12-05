@@ -36,11 +36,12 @@ fn block_fill_all_paints_each_block_own_region_once() {
     blocks_only(&mock, &[("blockFill", "\"all\"")]);
     let path = open(&mock, &mut plugin, "a.rs", NESTED);
     let s = static_set(&mock, &path);
-    // The outer block up to the inner `{`, the inner block, the outer rest.
+    // One item per line from its text start: the outer block's lines
+    // (with the inner `{` and `}`), the inner block's line between them.
     let spans: Vec<_> = s.iter().map(span).collect();
-    assert_eq!(spans, vec![(0, 8, 2, 10), (2, 10, 4, 4), (4, 4, 6, 0)], "{s:?}");
-    assert_eq!(bg(&s[0]), bg(&s[2]), "one block, one color");
-    assert_ne!(bg(&s[0]), bg(&s[1]), "nested block in its depth color");
+    assert_eq!(spans, vec![(1, 4, 1, 6), (2, 4, 2, 10), (3, 8, 3, 10), (4, 4, 4, 5), (5, 4, 5, 6)], "{s:?}");
+    assert!([1, 3, 4].iter().all(|&k| bg(&s[0]) == bg(&s[k])), "one block, one color");
+    assert_ne!(bg(&s[0]), bg(&s[2]), "nested block in its depth color");
     assert!(bg(&s[0]).len() == 9, "a translucent tint: {}", bg(&s[0]));
     assert!(caret_set(&mock, &path).is_empty());
 }
@@ -53,10 +54,10 @@ fn block_fill_current_follows_the_caret_in_the_caret_set() {
     assert!(static_set(&mock, &path).is_empty());
     caret(&mock, &mut plugin, &path, 3, 8);
     let c = caret_set(&mock, &path);
-    assert_eq!(c.iter().map(span).collect::<Vec<_>>(), vec![(2, 10, 4, 4)]);
+    assert_eq!(c.iter().map(span).collect::<Vec<_>>(), vec![(3, 8, 3, 10)]);
     caret(&mock, &mut plugin, &path, 5, 5);
     let c = caret_set(&mock, &path);
-    assert_eq!(c.iter().map(span).collect::<Vec<_>>(), vec![(0, 8, 6, 0)], "the whole outer inside");
+    assert_eq!(c.iter().map(span).collect::<Vec<_>>(), vec![(1, 4, 1, 6), (2, 4, 2, 10), (3, 8, 3, 10), (4, 4, 4, 5), (5, 4, 5, 6)], "the whole outer inside");
     caret(&mock, &mut plugin, &path, 7, 0);
     assert!(caret_set(&mock, &path).is_empty(), "outside every block");
 }
@@ -90,12 +91,12 @@ fn scope_border_still_matches_its_old_output() {
     let path = open(&mock, &mut plugin, "a.rs", NESTED);
     caret(&mock, &mut plugin, &path, 3, 8);
     let c = caret_set(&mock, &path);
-    // Block fill, scope fill, two underlines, one bar, outer scope bars.
-    assert_eq!(span(&c[0]), (2, 10, 4, 4));
-    assert_eq!(span(&c[1]), (2, 10, 4, 4));
-    assert!(c[2..4].iter().all(|i| i.style == "underline"));
-    assert_eq!(span(&c[4]), (3, 4, 3, 5));
-    assert!(c[5..].iter().all(|i| i.range.start.character == 0), "{c:?}");
+    // The scope fill wins over the block fill of the same region (no two
+    // layers), then two underlines, one bar, outer scope bars.
+    assert_eq!(span(&c[0]), (3, 8, 3, 10));
+    assert!(c[1..3].iter().all(|i| i.style == "underline"), "{c:?}");
+    assert_eq!(span(&c[3]), (3, 4, 3, 5));
+    assert!(c[4..].iter().all(|i| i.range.start.character == 0), "{c:?}");
 }
 
 #[test]
@@ -209,7 +210,9 @@ fn huge_file_blocks_stay_in_the_window() {
     let s = static_set(&mock, &path);
     assert!(!s.is_empty() && s.len() <= MAX_ITEMS - 16);
     assert!(s.iter().all(|i| i.range.start.line + WINDOW_LINES + CHECKPOINT_LINES >= line && i.range.end.line <= line + WINDOW_LINES + 1), "window only");
-    assert!(s.iter().any(|i| span(i) == (line - 1, 10, line + 1, 4)), "the caret's inner block filled");
+    assert!(s.iter().any(|i| span(i) == (line, 8, line, 10)), "the caret's inner block filled");
+    assert!(s.iter().all(|i| i.range.start.line == i.range.end.line), "per-line items");
+    assert_eq!(overlaps(&s), Vec::new(), "one layer per cell");
     let c = caret_set(&mock, &path);
     assert_eq!(c.len(), 3, "current block border: {c:?}");
     assert_eq!(span(&c[2]), (line, 4, line, 5));
@@ -255,4 +258,92 @@ fn skip_top_level_blocks_leaves_the_leftmost_column_plain() {
     assert!(left, "top-level border bar at column 0 by default");
     assert!(!left_skipped, "no column-0 bar when skipping top level");
     assert!(skipped > 0 && skipped < all, "inner block still drawn: {skipped} of {all}");
+}
+
+/// Cells painted by more than one background item.
+fn overlaps(items: &[StyledDecoration]) -> Vec<(u32, u32)> {
+    let mut seen = std::collections::HashMap::new();
+    for i in items.iter().filter(|i| !bg(i).is_empty()) {
+        assert_eq!(i.range.start.line, i.range.end.line, "single-line backgrounds: {i:?}");
+        for c in i.range.start.character..i.range.end.character {
+            *seen.entry((i.range.start.line, c)).or_insert(0) += 1;
+        }
+    }
+    let mut v: Vec<_> = seen.into_iter().filter(|(_, n)| *n > 1).map(|(c, _)| c).collect();
+    v.sort();
+    v
+}
+
+/// Nested blocks with blank lines, a closure and a shared column (`{{`).
+const DEEP: &str = "fn f(a: u8) {\n    let total = a;\n\n    if a > 1 {\n        let v = total + a;\n        for i in 0..v {\n            g(i, total);\n        }\n    }\n    {{\n        total\n    }}\n}\n";
+
+#[test]
+fn per_line_fill_starts_at_the_text_and_skips_blank_lines() {
+    let (mock, mut plugin) = install_and_activate();
+    blocks_only(&mock, &[("blockFill", "\"all\"")]);
+    let path = open(&mock, &mut plugin, "a.rs", DEEP);
+    let s = static_set(&mock, &path);
+    let st = &plugin.files[&path];
+    assert!(!s.is_empty());
+    for i in &s {
+        let (lead, blank, len) = st.line_info(i.range.start.line).unwrap();
+        assert_eq!(i.range.start.line, i.range.end.line, "{i:?}");
+        assert!(!blank, "blank lines get no fill: {i:?}");
+        assert!(i.range.start.character >= lead, "never over indentation: {i:?}");
+        assert!(i.range.end.character <= len && i.range.start.character < i.range.end.character, "{i:?}");
+    }
+    let lines: Vec<u32> = s.iter().map(|i| i.range.start.line).collect();
+    assert!(!lines.contains(&2), "blank line 2 skipped");
+    assert!(!lines.contains(&0), "nothing after the opening `{{` at the line end");
+    // Line 4 is the `if` block's first inner line: from its text start.
+    assert!(s.iter().any(|i| span(i) == (4, 8, 4, 26)), "{s:?}");
+    assert_eq!(overlaps(&s), Vec::new(), "fills of nested blocks never stack");
+}
+
+#[test]
+fn no_cell_gets_two_background_layers() {
+    let (mock, mut plugin) = install_and_activate();
+    let common = [("indents", "true"), ("indentHighlightCurrent", "false"), ("caretMatch", "false"), ("scopeStyle", "\"none\""), ("blockBorder", "\"all\""), ("variablesBackgroundMode", "\"selected\"")];
+    for (k, v) in common {
+        mock.set_setting(k, v);
+    }
+    mock.set_setting("blockFill", "\"all\"");
+    let path = open(&mock, &mut plugin, "a.rs", DEEP);
+    // On `total` (line 6): the selected variable's occurrences.
+    caret(&mock, &mut plugin, &path, 6, 18);
+    let (s, c) = (static_set(&mock, &path), caret_set(&mock, &path));
+    assert!(s.iter().any(|i| bg(i).len() == 9 && i.range.start.character == 0), "indent tints and bars present");
+    assert!(c.len() >= 3, "selected variable tinted: {c:?}");
+    assert_eq!(overlaps(&s), Vec::new(), "static set: fills, bars and indent tints never stack: {s:?}");
+    assert_eq!(overlaps(&c), Vec::new(), "caret set");
+    // Every bar cell is its own: no indent tint under it.
+    let n_bars = s.iter().filter(|i| i.range.end.character == i.range.start.character + 1).count();
+    assert!(n_bars > 0);
+    // Caret-set fills (current block, scope highlight) go around the
+    // selected variable, the static tints and each other.
+    mock.set_setting("blockFill", "\"current\"");
+    mock.set_setting("scopeStyle", "\"highlight\"");
+    plugin.handle_events(&[Event::Other { kind: "settings-changed".into(), data: String::new() }], &mock.invocation());
+    caret(&mock, &mut plugin, &path, 6, 18);
+    let mut all = static_set(&mock, &path);
+    let c = caret_set(&mock, &path);
+    assert!(c.iter().any(|i| i.range.start.line == 4), "current block filled: {c:?}");
+    assert!(c.iter().any(|i| i.range.start.line == 6 && i.range.start.character == 14), "scope highlight inside g(...): {c:?}");
+    all.extend(c);
+    assert_eq!(overlaps(&all), Vec::new(), "static and caret sets together: {all:?}");
+}
+
+#[test]
+fn per_line_block_items_respect_max_items_with_indents() {
+    let (mock, mut plugin) = install_and_activate();
+    blocks_only(&mock, &[("blockFill", "\"all\""), ("blockBorder", "\"all\""), ("indents", "true")]);
+    let text = DEEP.repeat(15_000);
+    let path = open(&mock, &mut plugin, "big.rs", &text);
+    let line = 13 * 7_000 + 6;
+    caret(&mock, &mut plugin, &path, line, 18);
+    let s = static_set(&mock, &path);
+    assert!(s.len() <= MAX_ITEMS - 16 && s.len() > 1_000, "{}", s.len());
+    assert!(s.iter().any(|i| i.range.start.line == line && i.range.start.character == 12), "the caret line filled");
+    assert!(s.iter().all(|i| i.range.start.line + WINDOW_LINES >= line && i.range.end.line <= line + WINDOW_LINES), "window only");
+    assert_eq!(overlaps(&s), Vec::new());
 }

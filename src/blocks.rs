@@ -4,7 +4,9 @@
 //! owns only its own region: its interior minus the interiors of the blocks
 //! nested in it (a child's `{` and `}` stay in the parent's region). One sweep
 //! over the sorted brackets with a stack of open blocks yields these
-//! segments already sorted and disjoint, in O(n).
+//! segments already sorted and disjoint, in O(n). Rendering splits each
+//! segment into one item per line, from the line's text start (never over
+//! indentation) to its end, so fills never stack with indent tints or bars.
 
 use openidea_plugin::{Position, Range};
 
@@ -41,6 +43,8 @@ pub(crate) struct Blocks {
     /// Upper bound of border bar lines over all blocks (lines strictly
     /// between each block's brackets).
     pub(crate) bar_lines: usize,
+    /// Upper bound of per-line fill items: the lines each segment spans.
+    pub(crate) fill_lines: usize,
 }
 
 impl Blocks {
@@ -115,7 +119,8 @@ impl Blocks {
             emit(from, end, top);
         }
         let bar_lines = list.iter().map(|b| (b.close.start.line - b.open.start.line).saturating_sub(1) as usize).sum();
-        Blocks { list, fill: segments, bar_lines }
+        let fill_lines = segments.iter().map(|(r, _)| (r.end.line - r.start.line) as usize + 1).sum();
+        Blocks { list, fill: segments, bar_lines, fill_lines }
     }
 
     /// The innermost block enclosing (or touching) `at`: O(log n) plus the
@@ -156,6 +161,11 @@ impl Blocks {
         let from = self.fill.partition_point(|(r, _)| r.end.line < lo);
         let to = self.fill.partition_point(|(r, _)| r.start.line <= hi).max(from);
         from..to
+    }
+
+    /// Upper bound of per-line fill items within lines `lo..=hi`.
+    pub(crate) fn fill_lines_in(&self, lo: u32, hi: u32) -> usize {
+        self.fill[self.fill_in(lo, hi)].iter().map(|(r, _)| (r.end.line.min(hi) + 1).saturating_sub(r.start.line.max(lo)) as usize).sum()
     }
 
     /// Upper bound of border bar lines of the blocks within lines `lo..=hi`.

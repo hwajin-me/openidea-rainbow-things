@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.12.26
+
+- Block fills are drawn per line, from each line's text start to its end: no tint over indentation (the leftmost columns no longer take the inner block's color), blank lines skipped, one item per line clipped to the published window and counted toward the item limit.
+- One background layer per cell: block fills go around variable/tag/bracket tints and doc parameters; border bars replace the indent tint under them (no darker strip at each indent level); blocks sharing a column (`{{`) draw one bar. In the caret set, the current block fill and the scope highlight go around the selected variable, the caret pair and each other (the scope wins), and the current indent guide and bars share a cell once.
+- With `blockFill: all`, the selected variable, scope highlight and current indent guide (caret set) still draw on top of the static fill, so caret moves never republish the static set.
+
 ## 0.12.25
 
 - New `blockSkipTopLevel` (default off): no block fill or border for top-level blocks, so the leftmost column keeps the plain indent colors.
