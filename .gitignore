@@ -6,3 +6,4 @@ target/
 dist/
 bench-data/
 .idea/
+.openidea/
