@@ -53,6 +53,9 @@ pub(crate) fn scan_indents_from(text: &str, indent_width: u32, line0: u32, ignor
         let line_no = line_no as u32 + line0;
         // Leading spaces and tabs are ASCII, so bytes are columns here.
         let rest = line.trim_start_matches([' ', '\t']);
+        if rest.is_empty() {
+            continue;
+        }
         let ws = &line.as_bytes()[..line.len() - rest.len()];
         // Blank (or whitespace-only) lines get no blocks.
         if rest.trim_end_matches('\r').is_empty() {
@@ -71,6 +74,19 @@ pub(crate) fn scan_indents_from(text: &str, indent_width: u32, line0: u32, ignor
                 partial,
             });
         };
+        if !ws.contains(&b'\t') {
+            // Spaces only (the common case): whole levels by arithmetic.
+            let n = ws.len() as u32;
+            let full = n / indent_width;
+            out.reserve(full as usize + 1);
+            for l in 0..full {
+                push(&mut out, l * indent_width, (l + 1) * indent_width, l as usize, false);
+            }
+            if n % indent_width != 0 {
+                push(&mut out, full * indent_width, n, full as usize, true);
+            }
+            continue;
+        }
         for (i, &c) in ws.iter().enumerate() {
             let i = i as u32;
             if c == b'\t' {

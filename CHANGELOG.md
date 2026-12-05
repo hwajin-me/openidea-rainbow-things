@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.12.17
+
+- Indent guides: lines indented only with spaces compute their levels arithmetically (about 2.5x faster indent scan).
+
 ## 0.12.16
 - Full rescans of normal files use ~13% less CPU:
   - word positions are tracked in the word scan itself (ASCII lines need no column counting);
