@@ -22,6 +22,7 @@ mod settings;
 mod words;
 
 use std::collections::HashMap;
+use std::rc::Rc;
 
 use openidea_plugin::host;
 use openidea_plugin::syntax_decorations::{SyntaxDecorationRequest, SyntaxDecorations, SyntaxMark};
@@ -29,7 +30,7 @@ use openidea_plugin::{LogLevel, NotificationLevel};
 use openidea_plugin::{Error, Event, EventKind, Invocation, Plugin, Range};
 
 use palette::darken;
-use huge::{CHECKPOINT_LINES, WINDOW_LINES, INDEX_STEP_BYTES, reset_index_budget};
+use huge::{window_around, CHECKPOINT_LINES, WINDOW_LINES, INDEX_STEP_BYTES, reset_index_budget};
 use render::digest;
 use settings::Settings;
 use state::FileState;
@@ -45,7 +46,7 @@ const MAX_ITEMS: usize = 10_000;
 
 #[derive(Default)]
 struct RainbowThings {
-    settings: Option<Settings>,
+    settings: Option<Rc<Settings>>,
     files: HashMap<String, FileState>,
     /// Outcome of recent publishes, for the refresh report.
     report: Vec<String>,
@@ -63,20 +64,21 @@ struct RainbowThings {
 impl RainbowThings {
     /// Settings are re-read on every scan so a changed value applies even
     /// when the host does not deliver a settings-changed event.
-    fn settings(&mut self) -> Settings {
+    fn settings(&mut self) -> Rc<Settings> {
         let mut s = Settings::load();
         match self.scope_mode {
             1 => (s.scope, s.scope_fill, s.scope_border, s.scope_restrain) = (true, true, true, false),
             2 => (s.scope, s.scope_fill, s.scope_border, s.scope_restrain) = (true, false, false, true),
             _ => {}
         }
-        self.settings = Some(s.clone());
+        let s = Rc::new(s);
+        self.settings = Some(Rc::clone(&s));
         s
     }
 
-    fn current_settings(&mut self) -> Settings {
+    fn current_settings(&mut self) -> Rc<Settings> {
         match &self.settings {
-            Some(s) => s.clone(),
+            Some(s) => Rc::clone(s),
             None => self.settings(),
         }
     }
@@ -163,7 +165,7 @@ impl RainbowThings {
             // only rebuild there while indexing is still catching up.
             let below_end = b < h.lines() || h.pending;
             if line < a + quarter && a > 0 || (line + quarter > b && below_end) {
-                state.window = (line.saturating_sub(WINDOW_LINES), line + WINDOW_LINES);
+                state.window = window_around(line);
                 Self::build_window(&settings, state, path);
                 rebuilt = true;
             }
@@ -185,7 +187,7 @@ impl RainbowThings {
             return;
         }
         if shift || hi == 0 {
-            state.window = (line.saturating_sub(WINDOW_LINES), line + WINDOW_LINES);
+            state.window = window_around(line);
         }
         let remark = shift || rebuilt || state.published_marked != self.marked.contains(path);
         state.caret = now;
@@ -213,7 +215,7 @@ impl RainbowThings {
             let last = ranges.iter().map(|r| r.end.line).max().unwrap_or(q.end.line);
             if q.start.line < a || last >= b {
                 let mid = (q.start.line + last) / 2;
-                state.window = (mid.saturating_sub(WINDOW_LINES), mid + WINDOW_LINES);
+                state.window = window_around(mid);
                 Self::build_window(&settings, state, path);
             }
         }
@@ -327,7 +329,7 @@ impl SyntaxDecorations for RainbowThings {
 impl Plugin for RainbowThings {
     fn activate(&mut self, _ctx: &openidea_plugin::Context) -> Result<(), Error> {
         reset_index_budget();
-        self.settings = Some(Settings::load());
+        self.settings = Some(Rc::new(Settings::load()));
         let events = host::subscribe(EventKind::FileOpened).is_ok();
         let _ = host::subscribe(EventKind::FileClosed);
         let _ = host::subscribe(EventKind::SettingsChanged);
@@ -393,7 +395,7 @@ impl RainbowThings {
                 if st.caret_pos.is_none() {
                     st.caret_pos = Some((r.start.line, r.start.character));
                     let l = r.start.line;
-                    st.window = (l.saturating_sub(WINDOW_LINES), l + WINDOW_LINES);
+                    st.window = window_around(l);
                 }
             }
         }
@@ -422,7 +424,7 @@ impl RainbowThings {
                     }
                 }
                 Event::Other { kind, .. } if kind == "settings-changed" => {
-                    self.settings = Some(Settings::load());
+                    self.settings = Some(Rc::new(Settings::load()));
                     self.files.clear();
                     self.marked.clear();
                     self.render_open();

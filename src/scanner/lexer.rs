@@ -71,7 +71,7 @@ struct Interpolation {
 }
 
 /// Continuation state; no source slices or token-sized allocations are retained.
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub(crate) struct Lexer {
     mode: Mode,
     /// Remaining delimiter bytes, possibly crossing the byte limit.

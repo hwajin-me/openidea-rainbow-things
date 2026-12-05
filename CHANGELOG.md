@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.12.8
+- Huge files: an edit re-indexes from the checkpoint before the first changed byte instead of from the top of the file (lexer state, bracket stacks and unmatched brackets before it are reused).
+- Settings are shared instead of cloned on every caret move and syntax-mark request.
+- Refactor: one `window_around` helper for the caret window.
+
 ## 0.12.7
 - Memory: background `document-changed` events no longer create state for unopened files; `file-closed` (absolute or project-relative path) and `project-closed` drop file state and syntax-mark flags; settings changes and deactivation clear the mark set.
 - Huge files: unclosed-bracket nesting is capped at 512 levels, so checkpoints no longer grow quadratically on files with many unclosed openers.

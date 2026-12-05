@@ -4,7 +4,7 @@ use openidea_plugin::{DecorationColors, Range, StyledDecoration};
 
 use crate::palette::{self, color_for_depth, contrast_text, with_alpha};
 use crate::{scanner, FileState, RainbowThings, MAX_ITEMS};
-use crate::huge::WINDOW_LINES;
+use crate::huge::window_around;
 use crate::settings::Settings;
 
 /// Construct one styled foreground/background decoration.
@@ -190,7 +190,7 @@ impl RainbowThings {
         let close_lead = state.line_info(bottom).map_or(0, |l| l.0);
         let col = close_lead.min(open.range.start.character);
         // Only the lines around the caret: a scope can span the whole file.
-        let (lo, hi) = state.caret_pos.map_or((top, bottom), |(l, _)| (l.saturating_sub(WINDOW_LINES), l + WINDOW_LINES));
+        let (lo, hi) = state.caret_pos.map_or((top, bottom), |(l, _)| window_around(l));
         for line in (top + 1).max(lo)..bottom.min(hi) {
             let Some((lead, blank, _)) = state.line_info(line) else { break };
             if blank || lead <= col {

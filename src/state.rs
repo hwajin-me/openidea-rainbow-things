@@ -4,7 +4,7 @@ use std::rc::Rc;
 
 use openidea_plugin::{host, LogLevel, Range, StyledDecoration};
 
-use crate::huge::{Huge, HUGE_BYTES, CHECKPOINT_LINES, WINDOW_LINES};
+use crate::huge::{window_around, Huge, HUGE_BYTES, CHECKPOINT_LINES};
 use crate::palette::{color_for_depth, with_alpha};
 use crate::render::deco;
 use crate::scanner::{self, Bracket, Lang};
@@ -151,7 +151,7 @@ impl RainbowThings {
         state.doc_words = Vec::new();
         state.backgrounds = Vec::new();
         state.indents = Vec::new();
-        state.huge = None;
+        let old_huge = state.huge.take();
         state.lines = if text.len() > HUGE_BYTES { Vec::new() } else { text.split('\n').map(line_metrics).collect() };
         let ext = path.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
         if text.len() > settings.max_file_chars || settings.disabled_ext.contains(&ext) {
@@ -163,10 +163,13 @@ impl RainbowThings {
         }
         if text.len() > HUGE_BYTES {
             let text = std::mem::take(&mut doc.text);
-            state.huge = Some(Box::new(Huge::new(text, path, &settings)));
+            state.huge = Some(Box::new(match old_huge {
+                Some(old) => Huge::reuse(old, text, path, &settings),
+                None => Huge::new(text, path, &settings),
+            }));
             if state.window.1 == 0 {
                 let l = state.caret_pos.map_or(0, |(l, _)| l);
-                state.window = (l.saturating_sub(WINDOW_LINES), l + WINDOW_LINES);
+                state.window = window_around(l);
             }
             Self::build_window(&settings, state, path);
             host::log(LogLevel::Info, &format!("rainbow-things: huge file ready: {path}"));
@@ -181,7 +184,7 @@ impl RainbowThings {
         }
         if state.window.1 == 0 {
             let l = state.caret_pos.map_or(0, |(l, _)| l);
-            state.window = (l.saturating_sub(WINDOW_LINES), l + WINDOW_LINES);
+            state.window = window_around(l);
         }
         // Bracket indices change with the text: recompute from the caret.
         match state.caret_pos {

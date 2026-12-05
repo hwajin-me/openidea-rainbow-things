@@ -204,6 +204,19 @@ impl Bits {
         Bits(vec![u64::MAX; n.div_ceil(64)])
     }
 
+    /// A bitset of `n` bits whose first `keep` bits come from `old` and the
+    /// rest are set.
+    pub(crate) fn with_prefix(old: &Bits, keep: usize, n: usize) -> Self {
+        let mut b = Bits::ones(n);
+        let full = keep / 64;
+        b.0[..full].copy_from_slice(&old.0[..full]);
+        let rest = keep % 64;
+        if rest > 0 {
+            b.0[full] = old.0[full] | (u64::MAX << rest);
+        }
+        b
+    }
+
     /// Test whether a byte offset is code.
     #[inline]
     pub(crate) fn get(&self, i: usize) -> bool {
