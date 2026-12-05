@@ -49,6 +49,21 @@ pub(crate) fn color_words(
         let n = settings.var_colors.min(settings.var_palette.len()).max(1);
         settings.var_palette[..n].to_vec()
     };
+    // Keep away from the theme's keyword / function / string / number hues,
+    // so a variable never looks like one of them (gray avoid colors ignored).
+    let avoid: Vec<f32> = settings.var_avoid.iter().filter(|c| palette::saturation(c) > 0.15).map(|c| palette::hue(c)).collect();
+    let clear = |c: &String| avoid.iter().all(|h| { let d = (palette::hue(c) - h).abs() % 360.0; d.min(360.0 - d) >= settings.var_avoid_hue });
+    let candidates: Vec<String> = if settings.var_avoid_hue > 0.0 && !avoid.is_empty() {
+        let kept: Vec<String> = if settings.var_distinct {
+            // Draw more golden-angle hues until enough clear ones exist.
+            (0..settings.var_colors.max(2) * 6).map(|i| palette::distinct(i + salt, 0.55, 0.74)).filter(clear).take(settings.var_colors.max(2)).collect()
+        } else {
+            candidates.iter().filter(|c| clear(c)).cloned().collect()
+        };
+        if kept.len() >= 2 { kept } else { candidates }
+    } else {
+        candidates
+    };
     let k = candidates.len();
     let preferred = |id: usize| -> usize {
         if settings.var_distinct { id % k } else { (palette::hash(names[id]) % k as u64) as usize }

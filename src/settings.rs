@@ -6,6 +6,10 @@ use crate::palette::{self, color_for_depth, is_hex, resolve};
 use crate::{presets, scanner};
 use crate::scanner::{Bracket, Kinds, Skip};
 
+/// The editor's keyword, function, string and number colors (IntelliJ-like
+/// dark theme), which variable colors stay away from.
+pub(crate) const AVOID_DEFAULT: &str = "#cf8e6d, #56a8f5, #6aab73, #2aacb8";
+
 /// Default palette: the Rainbow Brackets (JetBrains) colors.
 pub(crate) const DEFAULT_PALETTE: &str = "jetbrains";
 
@@ -64,6 +68,14 @@ pub(crate) struct Settings {
     pub(crate) var_skip_keywords: bool,
     pub(crate) var_skip_capitalized: bool,
     pub(crate) var_skip_calls: bool,
+    /// Color parameter names in doc comments (`@param x`, `$x`, `[x]`).
+    pub(crate) var_docs: bool,
+    /// Background opacity of doc-comment parameter names.
+    pub(crate) var_doc_tint: u32,
+    /// Theme colors (keywords, functions, strings, numbers) variable colors keep away from.
+    pub(crate) var_avoid: Vec<String>,
+    /// Minimum hue distance in degrees from `var_avoid`.
+    pub(crate) var_avoid_hue: f32,
     pub(crate) var_background: bool,
     /// Per-kind palettes (Rainbow Brackets' separate round/square/squiggly/angle colors).
     pub(crate) kind_palettes: [Option<Vec<String>>; 4],
@@ -258,7 +270,11 @@ impl Settings {
             var_min_len: s_num("variablesMinLength", 2.0, 1.0, 32.0) as usize,
             var_skip_keywords: s_bool("variablesSkipKeywords", true),
             var_skip_capitalized: s_bool("variablesSkipCapitalized", true),
-            var_skip_calls: s_bool("variablesSkipCalls", false),
+            var_skip_calls: s_bool("variablesSkipCalls", true),
+            var_docs: s_bool("variablesDocParams", true),
+            var_doc_tint: s_num("variablesDocTint", 45.0, 0.0, 100.0) as u32,
+            var_avoid: s_str("variablesAvoidColors", AVOID_DEFAULT).split(',').map(|c| c.trim().to_ascii_lowercase()).filter(|c| palette::is_hex(c)).collect(),
+            var_avoid_hue: s_num("variablesAvoidHue", 22.0, 0.0, 60.0) as f32,
             var_background: s_bool("variablesBackground", false),
         };
         // More colors than the palette has: the rest come from the color

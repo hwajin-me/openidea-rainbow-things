@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.12.3
+- Doc-comment parameters (`@param x`, `@param {T} x`, PHPDoc `Type $x`, KDoc `[x]`) take their variable's color.
+- Variable colors keep away from the theme's keyword, function, string and number hues (`variablesAvoidColors`, `variablesAvoidHue`).
+- Function names (calls and `fun`/`fn`/`def`/`function`/`func` declarations) are left to the editor by default.
+- New ignored bench `bench_indents_and_variables`.
+
 ## 0.12.2
 - Brackets and indents get 15 distinct depth colors by default (`colors` up to 32).
 - Levels past the palette are derived from the palette's own tones (`generatorHue = palette`), so calm presets stay calm.

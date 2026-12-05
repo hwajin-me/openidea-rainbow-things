@@ -195,6 +195,15 @@ pub fn extend_from(palette: &[String], n: usize) -> Vec<String> {
         .collect()
 }
 
+/// HSL saturation (0..1) of a `#rrggbb` color.
+pub fn saturation(color: &str) -> f32 {
+    let (r, g, b) = rgb(color);
+    let (r, g, b) = (r as f32 / 255.0, g as f32 / 255.0, b as f32 / 255.0);
+    let (max, min) = (r.max(g).max(b), r.min(g).min(b));
+    let l = (max + min) / 2.0;
+    if max == min { 0.0 } else { (max - min) / (1.0 - (2.0 * l - 1.0).abs()) }
+}
+
 pub fn distinct(i: usize, saturation: f32, lightness: f32) -> String {
     hsl((i as f32 * 137.508) % 360.0, saturation, lightness)
 }

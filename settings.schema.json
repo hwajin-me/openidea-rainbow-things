@@ -742,8 +742,36 @@
       "type": "boolean",
       "title": "Skip functions",
       "description": "Leave names followed by ( or ! (calls, macros) uncolored.",
-      "default": false,
+      "default": true,
       "group": "5. Variables & parameters"
+    },
+    "variablesDocParams": {
+      "type": "boolean",
+      "title": "Color parameters in doc comments",
+      "description": "Give @param names (JSDoc, Javadoc, PHPDoc $x), @property and KDoc [name] references their variable color, so a parameter reads the same in docs and code.",
+      "default": true
+    },
+    "variablesDocTint": {
+      "type": "integer",
+      "title": "Doc parameter tint",
+      "description": "Background opacity (%) behind parameter names in doc comments; the comment color hides their text color, so the tint carries it.",
+      "default": 45,
+      "minimum": 0,
+      "maximum": 100
+    },
+    "variablesAvoidColors": {
+      "type": "string",
+      "title": "Colors variables avoid",
+      "description": "Comma-separated theme colors (keywords, functions, strings, numbers). Variable colors whose hue is close to one are not used, so variables never look like keywords or calls.",
+      "default": "#cf8e6d, #56a8f5, #6aab73, #2aacb8"
+    },
+    "variablesAvoidHue": {
+      "type": "integer",
+      "title": "Minimum hue distance from avoided colors",
+      "description": "Degrees on the color wheel; 0 turns avoiding off.",
+      "default": 22,
+      "minimum": 0,
+      "maximum": 60
     },
     "variablesSkipTypes": {
       "type": "boolean",

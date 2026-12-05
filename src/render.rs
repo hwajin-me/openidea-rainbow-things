@@ -49,7 +49,8 @@ impl RainbowThings {
         let total = state.backgrounds.len()
             + state.indents.len()
             + if bracket_items { state.brackets.len() + state.arrows.len() } else { 0 }
-            + if forced { state.words.len() } else { 0 };
+            + if forced { state.words.len() } else { 0 }
+            + state.doc_words.len();
         // Large files: the editor slows down with tens of thousands of
         // backgrounds, so only lines around the caret get them. The window
         // is applied before any item is built or cloned.
@@ -102,6 +103,12 @@ impl RainbowThings {
                 // A faint tint too: the host drops text-only colors there.
                 items.push(deco(*r, Some(c.to_string()), Some(with_alpha(c, settings.forced_tint / 2))));
             }
+        }
+        // Doc-comment parameters: a stronger tint, as the comment color hides
+        // the text color in every language.
+        let from = state.doc_words.partition_point(|(r, _)| r.start.line < lo);
+        for (r, c) in state.doc_words[from..].iter().take_while(|(r, _)| r.start.line <= hi).take(MAX_ITEMS / 4) {
+            items.push(deco(*r, Some(c.to_string()), Some(with_alpha(c, settings.var_doc_tint))));
         }
         let from = window.map_or(0, |(lo, _)| state.indents.partition_point(|b| b.range.start.line < lo));
         for b in &state.indents[from..] {

@@ -52,6 +52,9 @@ struct FileState {
     arrows: Vec<(Range, Rc<str>)>,
     /// Colored identifiers: range and color.
     words: Vec<(Range, Rc<str>)>,
+    /// Doc-comment parameter names: always drawn as tinted styled text, since
+    /// the editor's comment color paints over plugin text colors.
+    doc_words: Vec<(Range, Rc<str>)>,
     /// Indent blocks, sorted by line; turned into items only when published.
     indents: Vec<scanner::IndentBlock>,
     /// Variable and tag backgrounds when enabled.
@@ -137,6 +140,14 @@ struct RainbowThings {
     scope_mode: u8,
 }
 
+/// Where colored words go (borrowed field by field, so a huge file's text
+/// can stay borrowed meanwhile).
+struct WordSinks<'a> {
+    words: &'a mut Vec<(Range, Rc<str>)>,
+    doc_words: &'a mut Vec<(Range, Rc<str>)>,
+    backgrounds: &'a mut Vec<StyledDecoration>,
+}
+
 impl RainbowThings {
     /// Settings are re-read on every scan so a changed value applies even
     /// when the host does not deliver a settings-changed event.
@@ -155,6 +166,19 @@ impl RainbowThings {
         match &self.settings {
             Some(s) => s.clone(),
             None => self.settings(),
+        }
+    }
+
+    /// Splits colored words into code words and doc-comment parameters.
+    fn store_words(settings: &Settings, out: WordSinks, occ: &[scanner::WordOccurrence], colored: Vec<(Range, Rc<str>)>) {
+        let docs: std::collections::HashSet<(u32, u32)> =
+            occ.iter().filter(|w| w.doc).map(|w| (w.range.start.line, w.range.start.character)).collect();
+        let (doc, code): (Vec<_>, Vec<_>) = colored.into_iter().partition(|(r, _)| docs.contains(&(r.start.line, r.start.character)));
+        *out.doc_words = doc;
+        if settings.var_background {
+            out.backgrounds.extend(code.into_iter().map(|(r, c)| deco(r, None, Some(with_alpha(&c, 30)))));
+        } else {
+            *out.words = code;
         }
     }
 
@@ -184,6 +208,7 @@ impl RainbowThings {
         state.brackets.clear();
         state.arrows.clear();
         state.words.clear();
+        state.doc_words.clear();
         state.backgrounds.clear();
         state.indents.clear();
         state.huge = None;
@@ -244,12 +269,9 @@ impl RainbowThings {
         let tag_starts: std::collections::HashSet<(u32, u32)> =
             tag_words.iter().map(|(r, _)| (r.start.line, r.start.character)).collect();
         if settings.variables {
-            let words = color_words(&settings, path, &scanner::scan_words_in(&scanned), &tag_starts).into_iter();
-            if settings.var_background {
-                state.backgrounds.extend(words.map(|(r, c)| deco(r, None, Some(with_alpha(&c, 30)))));
-            } else {
-                state.words = words.collect();
-            }
+            let occ = scanner::words_with_docs(&scanned, 0, text.len(), 0, settings.var_docs);
+            let colored = color_words(&settings, path, &occ, &tag_starts);
+            Self::store_words(&settings, WordSinks { words: &mut state.words, doc_words: &mut state.doc_words, backgrounds: &mut state.backgrounds }, &occ, colored);
         }
         if settings.tag_bg_opacity > 0 {
             // The editor's markup highlighting wins over plugin text colors
@@ -288,6 +310,7 @@ impl RainbowThings {
         state.arrows.clear();
         state.indents.clear();
         state.words.clear();
+        state.doc_words.clear();
         state.backgrounds.clear();
         if !ready {
             if settings.indents {
@@ -316,13 +339,9 @@ impl RainbowThings {
             state.indents = scanner::scan_indents_from(&h.text[from..to], h.indent_unit, a, &settings.indent_ignore);
         }
         if settings.variables {
-            let words = scanner::scan_words_range(&scanned, from, to, a);
-            let words = color_words(settings, path, &words, &Default::default());
-            if settings.var_background {
-                state.backgrounds.extend(words.into_iter().map(|(r, c)| deco(r, None, Some(with_alpha(&c, 30)))));
-            } else {
-                state.words = words;
-            }
+            let occ = scanner::words_with_docs(&scanned, from, to, a, settings.var_docs);
+            let colored = color_words(settings, path, &occ, &Default::default());
+            Self::store_words(settings, WordSinks { words: &mut state.words, doc_words: &mut state.doc_words, backgrounds: &mut state.backgrounds }, &occ, colored);
         }
         state.arrows = arrows;
         h.code = scanned.code;
