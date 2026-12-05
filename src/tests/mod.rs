@@ -22,3 +22,4 @@ include!("caret_scope.rs");
 include!("settings_presets.rs");
 include!("huge_bench.rs");
 include!("lexing.rs");
+include!("lifecycle.rs");

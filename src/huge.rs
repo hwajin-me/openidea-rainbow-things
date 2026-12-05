@@ -10,6 +10,8 @@ use crate::scanner::{Lang, Skip};
 pub(crate) const HUGE_BYTES: usize = 4_000_000;
 /// Lines between bracket-stack checkpoints in huge mode.
 pub(crate) const CHECKPOINT_LINES: u32 = 256;
+/// Deepest bracket nesting a huge-file index tracks.
+pub(crate) const MAX_OPEN_DEPTH: usize = 512;
 /// Lines on each side of the caret in that window.
 pub(crate) const WINDOW_LINES: u32 = 300;
 
@@ -211,6 +213,12 @@ impl Huge {
             self.code = scanned.code;
             self.unmatched.extend(run.unmatched);
             self.stack = run.stack;
+            // Unclosed openers would otherwise grow every later checkpoint
+            // (quadratic memory): the outermost overflow stays unmatched.
+            if self.stack.len() > MAX_OPEN_DEPTH {
+                let extra = self.stack.len() - MAX_OPEN_DEPTH;
+                self.unmatched.extend(self.stack.drain(..extra).map(|o| (o.line, o.col)));
+            }
             self.position = run.end;
             self.indexed = to;
             if to == checkpoint_end {

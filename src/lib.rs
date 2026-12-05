@@ -286,6 +286,17 @@ impl RainbowThings {
         }
     }
 
+    /// Whether an editor shows `path` (false when the host cannot tell).
+    fn is_open(path: &str) -> bool {
+        host::open_editors().is_ok_and(|eds| eds.iter().any(|e| e.path == path))
+    }
+
+    /// Drop everything kept for a closed file.
+    fn forget(&mut self, path: &str) {
+        self.files.remove(path);
+        self.marked.remove(path);
+    }
+
     fn resolve(project: Option<&str>, path: &str) -> String {
         match project.filter(|_| !path.starts_with('/')) {
             Some(root) => format!("{}/{}", root.trim_end_matches('/'), path),
@@ -335,6 +346,7 @@ impl Plugin for RainbowThings {
         let _ = host::clear_decorations(SET);
         let _ = host::clear_decorations(CARET_SET);
         self.files.clear();
+        self.marked.clear();
     }
 
     fn run_command(&mut self, id: &str, ctx: &Invocation, arg: Option<&str>) -> Result<Option<String>, Error> {
@@ -403,11 +415,16 @@ impl RainbowThings {
                 }
                 Event::DocumentChanged(change) => {
                     let path = Self::resolve(change.project.as_deref(), &change.path);
-                    self.render(&path);
+                    // Only open editors: a background change (checkout,
+                    // refactoring) must not leave state for unopened files.
+                    if self.files.contains_key(&path) || Self::is_open(&path) {
+                        self.render(&path);
+                    }
                 }
                 Event::Other { kind, .. } if kind == "settings-changed" => {
                     self.settings = Some(Settings::load());
                     self.files.clear();
+                    self.marked.clear();
                     self.render_open();
                 }
                 Event::Other { kind, data } if kind == "caret-moved" => {
@@ -423,7 +440,20 @@ impl RainbowThings {
                     self.render(path);
                 }
                 Event::Other { kind, data } if kind == "file-closed" => {
-                    self.files.remove(data.trim_matches('"'));
+                    let raw = serde_json::from_str::<String>(data).unwrap_or_else(|_| data.trim_matches('"').to_string());
+                    if raw.starts_with('/') {
+                        self.forget(&raw);
+                    } else {
+                        // A project-relative path: drop the file it ends.
+                        let tail = format!("/{raw}");
+                        self.files.retain(|p, _| !p.ends_with(&tail));
+                        self.marked.retain(|p| !p.ends_with(&tail));
+                    }
+                }
+                Event::ProjectClosed(root) => {
+                    let prefix = format!("{}/", root.trim_end_matches('/'));
+                    self.files.retain(|p, _| !p.starts_with(&prefix));
+                    self.marked.retain(|p| !p.starts_with(&prefix));
                 }
                 _ => {}
             }

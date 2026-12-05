@@ -142,12 +142,15 @@ impl RainbowThings {
         }
         state.text_hash = hash;
         state.version = version;
-        state.brackets.clear();
-        state.arrows.clear();
-        state.words.clear();
-        state.doc_words.clear();
-        state.backgrounds.clear();
-        state.indents.clear();
+        // Fresh buffers, not clear(): a cleared Vec keeps the capacity of
+        // the previous (possibly much larger) text for as long as the file
+        // stays open.
+        state.brackets = Vec::new();
+        state.arrows = Vec::new();
+        state.words = Vec::new();
+        state.doc_words = Vec::new();
+        state.backgrounds = Vec::new();
+        state.indents = Vec::new();
         state.huge = None;
         state.lines = if text.len() > HUGE_BYTES { Vec::new() } else { text.split('\n').map(line_metrics).collect() };
         let ext = path.rsplit('.').next().unwrap_or("").to_ascii_lowercase();

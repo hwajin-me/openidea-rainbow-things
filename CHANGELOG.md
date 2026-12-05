@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.12.7
+- Memory: background `document-changed` events no longer create state for unopened files; `file-closed` (absolute or project-relative path) and `project-closed` drop file state and syntax-mark flags; settings changes and deactivation clear the mark set.
+- Huge files: unclosed-bracket nesting is capped at 512 levels, so checkpoints no longer grow quadratically on files with many unclosed openers.
+- Rescans release the previous text's buffers instead of keeping their capacity.
+
 ## 0.12.6
 - Lexer: Rust raw strings and nested block comments (Rust, Kotlin, Swift, Scala, Haskell); triple-quoted strings (Python, Kotlin, Java, Swift, Scala, Dart); Go raw strings without escapes; JavaScript/TypeScript regex literals; `${}` / `#{}` interpolations colored as code (JS/TS, Kotlin, Ruby); C++ digit separators `1'000`; PHP `#[Attr]`; shell `$#` / `${#a}` are not comments.
 - Comparisons `a<b` no longer shift later bracket depths.
