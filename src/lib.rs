@@ -64,6 +64,9 @@ struct RainbowThings {
     scope_mode: u8,
     /// When `settings` was last read from the host.
     settings_loaded: Option<std::time::Instant>,
+    /// A mark request's version matched the document's own version, so
+    /// versions read with the text can stand in for request versions.
+    versions_known: bool,
 }
 
 /// How long scans reuse settings before reading them again: reading costs

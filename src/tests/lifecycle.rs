@@ -84,3 +84,84 @@ fn file_growing_past_the_size_limit_drops_its_scope() {
     plugin.handle_events(&[Event::FileOpened(path.clone())], &mock.invocation());
     caret(&mock, &mut plugin, &path, 0, 19);
 }
+
+/// Send the host's change event for the mock editor's current version.
+fn changed(mock: &MockHost, plugin: &mut RainbowThings, name: &str) {
+    let change = openidea_plugin::DocumentChanged {
+        path: name.to_string(),
+        project: Some(ROOT.to_string()),
+        version: mock.editor_version(),
+        ..Default::default()
+    };
+    plugin.handle_events(&[Event::DocumentChanged(change)], &mock.invocation());
+}
+
+#[test]
+fn an_edit_reads_the_document_once() {
+    let (mock, mut plugin) = install_and_activate();
+    let path = open(&mock, &mut plugin, "r.rs", "fn r() { (1) }\n");
+    let reads = || crate::state::DOC_READS.get();
+    // The edit's render reads the text; the marks request for the same
+    // version that follows reuses it.
+    mock.type_in_editor("fn s() { [2] }\n");
+    let before = reads();
+    changed(&mock, &mut plugin, "r.rs");
+    let m = marks(&mut plugin, &path, mock.editor_version());
+    assert_eq!(reads() - before, 1, "render and marks share one read");
+    assert!(m.iter().any(|m| m.range.start.line == 1));
+    // The text moves on between the render and the request: it rescans.
+    mock.type_in_editor("fn t() { {3} }\n");
+    changed(&mock, &mut plugin, "r.rs");
+    mock.type_in_editor("fn u() { (4) }\n");
+    let before = reads();
+    let m = marks(&mut plugin, &path, mock.editor_version());
+    assert_eq!(reads() - before, 1);
+    assert!(m.iter().any(|m| m.range.start.line == 3), "the newest line is colored");
+    assert_eq!(plugin.files[&path].version, Some(mock.editor_version()));
+}
+
+#[test]
+fn bracket_dense_file_stays_under_the_memory_budget() {
+    let (mock, mut plugin) = install_and_activate();
+    // 30 brackets on every 31-byte line: about 2.9M brackets in 3 MB. A
+    // whole-text scan of it peaked at about 240 MiB.
+    let line = "((((([[[[[{{{{{}}}}}]]]]])))))\n";
+    let text = line.repeat(3_000_000 / line.len());
+    let mid = text.lines().count() as u32 / 2;
+    assert!(text.len() < HUGE_BYTES);
+    let (path, peak) = measure_peak(|| open(&mock, &mut plugin, "dense.rs", &text));
+    assert!(peak < crate::state::ITEM_BUDGET / 2, "peak {} MiB", peak >> 20);
+    assert!(plugin.files[&path].huge.is_some(), "windowed below the size limit");
+    // A far jump may take a few calls of indexing.
+    for _ in 0..10 {
+        caret(&mock, &mut plugin, &path, mid, 3);
+    }
+    let st = &plugin.files[&path];
+    assert!(!st.huge.as_ref().unwrap().pending);
+    assert!(st.brackets.iter().any(|b| b.range.start.line == mid));
+    assert!(st.caret.is_some(), "the caret's bracket pair is found");
+    let near = Range { start: Position::new(mid - 2, 0), end: Position::new(mid + 3, 0) };
+    let m = plugin.marks(&path, 1, &[near]);
+    assert_eq!(m.iter().filter(|m| m.range.start.line == mid).count(), 30, "every bracket around the caret is colored");
+    assert!(all_styled(&mock, &path).iter().any(|i| i.range.start.line == mid));
+}
+
+#[test]
+fn only_dense_files_below_the_size_limit_are_windowed() {
+    // Ordinary code just under the limit keeps the whole-text scan.
+    let unit = "    /**\n     * @param items the rows\n     */\n    function total(items, count) {\n        for (const item of items) {\n            if (item.qty > count) { sum += item.price * item.qty; }\n        }\n    }\n";
+    let dense_words = "a b c d e f g h i j k l m n o p\n".repeat(3_000_000 / 32);
+    let dense_indents: String = (0..3_900_000 / 40).map(|i| format!("{}x\n", " ".repeat(i % 38))).collect();
+    for (name, text, windowed) in [
+        ("code.ts", unit.repeat(3_900_000 / unit.len()), false),
+        ("words.rs", dense_words, true),
+        ("indents.py", dense_indents, true),
+    ] {
+        let (mock, mut plugin) = install_and_activate();
+        assert!(text.len() < HUGE_BYTES);
+        let (path, peak) = measure_peak(|| open(&mock, &mut plugin, name, &text));
+        assert_eq!(plugin.files[&path].huge.is_some(), windowed, "{name}");
+        assert!(peak < crate::state::ITEM_BUDGET + (16 << 20), "{name}: peak {} MiB", peak >> 20);
+    }
+}
+

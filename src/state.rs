@@ -67,6 +67,91 @@ fn text_hash(text: &str) -> u64 {
     h
 }
 
+/// Whole-text scans whose estimated peak item memory exceeds this switch to
+/// the windowed huge mode, even below `HUGE_BYTES`: a file made almost only
+/// of brackets, tiny words or one-column indents would otherwise build
+/// millions of items and near the host's 256 MiB limit.
+pub(crate) const ITEM_BUDGET: usize = 80 << 20;
+/// Estimated peak bytes per item while a whole text is scanned: the item,
+/// growth slack of its `Vec` and transient copies (measured natively; wasm32
+/// items are smaller, so this errs on the safe side).
+const BRACKET_COST: usize = 80;
+const INDENT_COST: usize = 48;
+const WORD_COST: usize = 72;
+const LINE_COST: usize = 12;
+/// The most estimated item bytes one text byte can add; shorter texts can
+/// never exceed `ITEM_BUDGET` and skip the pre-count.
+const MAX_COST_PER_BYTE: usize = BRACKET_COST;
+
+#[cfg(test)]
+thread_local! {
+    /// Document reads by `scan`, for tests.
+    pub(crate) static DOC_READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Byte classes for `item_estimate`.
+const BRACKET: u8 = 1;
+const IDENT: u8 = 2;
+const NEWLINE: u8 = 4;
+const SPACE: u8 = 8;
+const TAB: u8 = 16;
+static CLASS: [u8; 256] = {
+    let mut t = [0u8; 256];
+    let mut i = 0;
+    while i < 256 {
+        let c = i as u8;
+        t[i] = match c {
+            b'(' | b')' | b'[' | b']' | b'{' | b'}' | b'<' | b'>' => BRACKET,
+            b'0'..=b'9' | b'a'..=b'z' | b'A'..=b'Z' | b'_' | 0x80..=0xff => IDENT,
+            b'\n' => NEWLINE,
+            b' ' => SPACE,
+            b'\t' => TAB,
+            _ => 0,
+        };
+        i += 1;
+    }
+    t
+};
+
+/// An upper estimate of the peak memory a whole-text scan of `text` would
+/// take for the enabled features: one branch-light pass over the bytes,
+/// counting bracket characters, identifier starts (keywords, comments and
+/// strings included) and indent levels (`unit` spaces or one tab each).
+pub(crate) fn item_estimate(text: &str, settings: &Settings, unit: u32) -> usize {
+    let unit = unit.max(1) as usize;
+    let (mut brackets, mut starts, mut lines, mut tabs, mut levels) = (0usize, 0usize, 1usize, 0usize, 0usize);
+    let (mut spaces, mut prev_ident, mut lead) = (0usize, 0u8, 1u8);
+    for &c in text.as_bytes() {
+        let k = CLASS[c as usize];
+        brackets += (k & BRACKET) as usize;
+        let ident = (k & IDENT) >> 1;
+        starts += (ident & !prev_ident & 1) as usize;
+        prev_ident = ident;
+        lead &= (k & (SPACE | TAB) != 0) as u8;
+        tabs += (lead & (k >> 4)) as usize;
+        spaces += (lead & (k >> 3) & 1) as usize;
+        if k & NEWLINE != 0 {
+            // At most one partial block per line.
+            levels += spaces.div_ceil(unit);
+            lines += 1;
+            spaces = 0;
+            lead = 1;
+        }
+    }
+    levels += spaces.div_ceil(unit) + tabs;
+    let mut total = lines * LINE_COST;
+    if settings.brackets {
+        total += brackets * BRACKET_COST;
+    }
+    if settings.variables {
+        total += starts * WORD_COST;
+    }
+    if settings.indents {
+        total += levels * INDENT_COST;
+    }
+    total
+}
+
 /// Leading whitespace width, blankness and UTF-16 length of one line.
 fn line_metrics(l: &str) -> (u32, bool, u32) {
     let l = l.strip_suffix('\r').unwrap_or(l);
@@ -137,6 +222,17 @@ impl RainbowThings {
                 return false;
             }
         };
+        #[cfg(test)]
+        DOC_READS.set(DOC_READS.get() + 1);
+        // Once a mark request showed the host's versions are the document's
+        // own, a scan without one records the version it read: the marks
+        // request that follows an edit's render is then fresh and needs no
+        // second copy and hash of the text. A text that moved on since has
+        // a newer version, so its request still rescans.
+        if version == Some(doc.version) {
+            self.versions_known = true;
+        }
+        let version = version.or(self.versions_known.then_some(doc.version));
         let text = &doc.text;
         let hash = text_hash(text) ^ settings.fingerprint;
         let state = self.files.entry(path.to_string()).or_default();
@@ -156,9 +252,23 @@ impl RainbowThings {
         state.backgrounds = Vec::new();
         state.indents = Vec::new();
         let old_huge = state.huge.take();
-        state.lines = if text.len() > HUGE_BYTES { Vec::new() } else { text.split('\n').map(line_metrics).collect() };
         let ext = crate::settings::file_ext(path);
-        if text.len() > settings.max_file_chars || settings.disabled_ext.contains(&ext) {
+        let disabled = text.len() > settings.max_file_chars || settings.disabled_ext.contains(&ext);
+        let indent_unit = |text: &str| settings.indent_auto.then(|| scanner::detect_indent(text)).flatten().unwrap_or(settings.indent_width);
+        let mut unit = None;
+        // Below the size limit, a text dense enough in items to build too
+        // much in a whole-text scan is windowed too. Leaving that mode
+        // takes a slightly lower estimate, so an edit at the edge does not
+        // flip a file back and forth.
+        let mut dense = || {
+            let u = if settings.indents { indent_unit(text) } else { 1 };
+            unit = Some(u);
+            let limit = if old_huge.is_some() { ITEM_BUDGET / 8 * 7 } else { ITEM_BUDGET };
+            item_estimate(text, &settings, u) > limit
+        };
+        let huge = text.len() > HUGE_BYTES || !disabled && text.len() > ITEM_BUDGET / MAX_COST_PER_BYTE && dense();
+        state.lines = if huge { Vec::new() } else { text.split('\n').map(line_metrics).collect() };
+        if disabled {
             state.caret = None;
             state.scope = None;
             return true;
@@ -166,7 +276,7 @@ impl RainbowThings {
         if text.len() > 1_000_000 {
             host::log(LogLevel::Info, &format!("rainbow-things: scanning {path} ({} bytes)", text.len()));
         }
-        if text.len() > HUGE_BYTES {
+        if huge {
             let text = std::mem::take(&mut doc.text);
             state.huge = Some(Box::new(match old_huge {
                 Some(old) => Huge::reuse(old, text, path, &settings),
@@ -203,7 +313,7 @@ impl RainbowThings {
             }
         }
         if settings.indents {
-            let unit = settings.indent_auto.then(|| scanner::detect_indent(text)).flatten().unwrap_or(settings.indent_width);
+            let unit = unit.unwrap_or_else(|| indent_unit(text));
             state.indents = scanner::scan_indents_from(text, unit, 0, &settings.indent_ignore);
         }
         let tag_words: Vec<(Range, Rc<String>)> = if settings.brackets && settings.tags && settings.tag_extensions.contains(&ext) {
@@ -266,10 +376,14 @@ impl RainbowThings {
         state.words.clear();
         state.doc_words.clear();
         state.backgrounds.clear();
-        if !ready {
+        // Indexed: from the checkpoint just before the window to its end. A
+        // few very long lines (a minified file is one line) can still be too
+        // dense to scan whole; such a window gets no items.
+        let too_dense = ready && to - from > ITEM_BUDGET / MAX_COST_PER_BYTE && item_estimate(&h.text[from..to], settings, h.indent_unit) > ITEM_BUDGET;
+        if !ready || too_dense {
             // Indents need no lexing: scan just the window, not everything
             // from the last checkpoint (which can be millions of lines back).
-            if settings.indents {
+            if settings.indents && !too_dense {
                 let window_start = lo.clamp(a, b);
                 let window_from = h.byte(window_start);
                 state.indents = scanner::scan_indents_from(&h.text[window_from..to], h.indent_unit, window_start, &settings.indent_ignore);

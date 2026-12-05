@@ -66,3 +66,65 @@ pub(super) fn dark(m: &SyntaxMark) -> &str {
     &m.foreground.as_ref().unwrap().dark
 }
 
+
+/// Counts heap bytes per thread while `measure_peak` runs, so a test can
+/// check a scan's peak memory without other test threads in the number.
+struct Counting;
+
+thread_local! {
+    static TRACK: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static LIVE: std::cell::Cell<isize> = const { std::cell::Cell::new(0) };
+    static PEAK: std::cell::Cell<isize> = const { std::cell::Cell::new(0) };
+}
+
+fn note(delta: isize) {
+    let _ = TRACK.try_with(|t| {
+        if t.get() {
+            let live = LIVE.get() + delta;
+            LIVE.set(live);
+            PEAK.set(PEAK.get().max(live));
+        }
+    });
+}
+
+unsafe impl std::alloc::GlobalAlloc for Counting {
+    unsafe fn alloc(&self, l: std::alloc::Layout) -> *mut u8 {
+        let p = unsafe { std::alloc::System.alloc(l) };
+        if !p.is_null() {
+            note(l.size() as isize);
+        }
+        p
+    }
+    unsafe fn alloc_zeroed(&self, l: std::alloc::Layout) -> *mut u8 {
+        let p = unsafe { std::alloc::System.alloc_zeroed(l) };
+        if !p.is_null() {
+            note(l.size() as isize);
+        }
+        p
+    }
+    unsafe fn dealloc(&self, p: *mut u8, l: std::alloc::Layout) {
+        unsafe { std::alloc::System.dealloc(p, l) };
+        note(-(l.size() as isize));
+    }
+    unsafe fn realloc(&self, p: *mut u8, l: std::alloc::Layout, new: usize) -> *mut u8 {
+        let q = unsafe { std::alloc::System.realloc(p, l, new) };
+        if !q.is_null() {
+            note(new as isize - l.size() as isize);
+        }
+        q
+    }
+}
+
+#[global_allocator]
+static COUNTING: Counting = Counting;
+
+/// Run `f` and return its result with the peak heap growth (bytes) on this
+/// thread while it ran.
+pub(super) fn measure_peak<R>(f: impl FnOnce() -> R) -> (R, usize) {
+    LIVE.set(0);
+    PEAK.set(0);
+    TRACK.set(true);
+    let r = f();
+    TRACK.set(false);
+    (r, PEAK.get().max(0) as usize)
+}
