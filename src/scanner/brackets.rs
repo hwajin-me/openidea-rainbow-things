@@ -217,6 +217,8 @@ const fn byte_set(bytes: &[u8]) -> [bool; 256] {
 static INDEX_BYTES: [bool; 256] = byte_set(b"()[]{}<>;");
 /// Bytes that matter when brackets, arrows and closures are collected.
 static KEEP_BYTES: [bool; 256] = byte_set(b"()[]{}<>;|f");
+/// As `KEEP_BYTES`, without anonymous-function keywords (`f...`).
+static KEEP_NO_ANON_BYTES: [bool; 256] = byte_set(b"()[]{}<>;|");
 
 /// Continue a bracket scan at a UTF-8 boundary, including inside a long line.
 pub(crate) fn scan_brackets_from(s: &Scanned, kinds: Kinds, span: std::ops::Range<usize>, position: Position, open: &[Open], keep: bool) -> BracketRun {
@@ -232,7 +234,11 @@ pub(crate) fn scan_brackets_from(s: &Scanned, kinds: Kinds, span: std::ops::Rang
     // (opener, index in out; None when it opened before `from` or is not kept, line, col)
     let mut stack: Vec<(char, Option<usize>, u32, u32)> = open.iter().map(|o| (o.ch, None, o.line, o.col)).collect();
     // Only these bytes can change anything; the rest are skipped at once.
-    let interesting = if keep { &KEEP_BYTES } else { &INDEX_BYTES };
+    let interesting = match (keep, kinds.anon != 0) {
+        (false, _) => &INDEX_BYTES,
+        (true, false) => &KEEP_NO_ANON_BYTES,
+        (true, true) => &KEEP_BYTES,
+    };
     for i in from..to.min(bytes.len()) {
         if !interesting[bytes[i] as usize] {
             continue;

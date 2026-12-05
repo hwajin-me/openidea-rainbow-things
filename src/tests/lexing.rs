@@ -116,3 +116,18 @@ fn bit_ranges_clear_exactly() {
         }
     }
 }
+
+#[test]
+fn word_positions_count_utf16_columns() {
+    let text = "let a = 1;\n  é b = \"😀 c\"; d\n😀 e /* 한 */ f\n\n가나 g h\nend";
+    let s = scanner::scan(text, &Lang::for_path("a.rs"), Skip::default());
+    let words = scanner::scan_words_range(&s, 0, text.len(), 0);
+    assert!(!words.is_empty());
+    for w in &words {
+        let line = text.lines().nth(w.range.start.line as usize).unwrap();
+        let byte = text.lines().take(w.range.start.line as usize).map(|l| l.len() + 1).sum::<usize>();
+        let at = w.text.as_ptr() as usize - text.as_ptr() as usize - byte;
+        let col: u32 = line[..at].chars().map(|c| c.len_utf16() as u32).sum();
+        assert_eq!(w.range.start.character, col, "{:?}", w.text);
+    }
+}

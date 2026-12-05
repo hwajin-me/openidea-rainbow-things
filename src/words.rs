@@ -21,7 +21,7 @@ pub(crate) fn color_words(
     for w in all {
         if (settings.var_skip_calls && w.call)
             || (settings.var_skip_types && w.typed)
-            || tag_starts.contains(&(w.range.start.line, w.range.start.character))
+            || (!tag_starts.is_empty() && tag_starts.contains(&(w.range.start.line, w.range.start.character)))
         {
             continue;
         }
@@ -173,6 +173,9 @@ impl std::hash::Hasher for FxHasher {
     }
     fn write_u8(&mut self, b: u8) {
         self.add(u64::from(b));
+    }
+    fn write_u32(&mut self, n: u32) {
+        self.add(u64::from(n));
     }
     fn write_usize(&mut self, n: usize) {
         self.add(n as u64);

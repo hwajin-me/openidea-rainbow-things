@@ -27,14 +27,27 @@ pub(crate) fn scan_words_range<'a>(s: &Scanned<'a>, from: usize, to: usize, line
     let text = s.text;
     let bytes = text.as_bytes();
     let n = to.min(bytes.len());
-    let mut cur = Cursor::at_line(text, from, line0);
-    let mut out = Vec::new();
+    // Line and column are tracked in this one pass: words never contain a
+    // line break, so every `\n` is seen below. On an ASCII-only line the
+    // column is a byte difference; otherwise the line prefix is counted.
+    let mut line = line0;
+    let mut line_start = from;
+    let mut ascii_line = true;
+    let mut out = Vec::with_capacity((n - from.min(n)) / 12);
     let mut i = from;
     while i < n {
         let b0 = bytes[i];
         let starts = if b0 < 0x80 {
+            if b0 == b'\n' {
+                line += 1;
+                line_start = i + 1;
+                ascii_line = true;
+                i += 1;
+                continue;
+            }
             b0.is_ascii_alphabetic() || b0 == b'_'
         } else {
+            ascii_line = false;
             b0 & 0xC0 != 0x80 && char_at(text, i).is_some_and(char::is_alphabetic)
         };
         if !(starts && s.code.get(i) && !word_before(text, i)) {
@@ -57,7 +70,15 @@ pub(crate) fn scan_words_range<'a>(s: &Scanned<'a>, from: usize, to: usize, line
             }
         }
         let word = &text[start..i];
-        let st = cur.at(start);
+        let col = if ascii_line {
+            (start - line_start) as u32
+        } else {
+            text[line_start..start].chars().map(|c| c.len_utf16() as u32).sum()
+        };
+        if !word.is_ascii() {
+            ascii_line = false;
+        }
+        let st = Position::new(line, col);
         let width = if word.is_ascii() { word.len() as u32 } else { word.encode_utf16().count() as u32 };
         let call = is_call(bytes, start, i) || follows_function_keyword(bytes, start);
         let typed = is_type_position(bytes, start, i, word);

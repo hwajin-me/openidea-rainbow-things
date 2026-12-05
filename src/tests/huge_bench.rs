@@ -206,3 +206,31 @@ fn profile_variables_loop() {
         std::hint::black_box(color_words(&s, "a.ts", &w, &Default::default()));
     }
 }
+
+#[test]
+#[ignore]
+fn real_file_marks() {
+    let Ok(file) = std::env::var("RAINBOW_FILE") else { return };
+    let text = std::fs::read_to_string(&file).unwrap();
+    let (mock, mut plugin) = install_and_activate();
+    let path = open(&mock, &mut plugin, "real.rs", &text);
+    let m = marks(&mut plugin, &path, 0);
+    let names: Vec<_> = m.iter().filter(|x| x.range.start.line >= 20 && x.range.start.line <= 30).map(|x| (x.range.start.line, x.range.start.character, dark(x).to_string())).collect();
+    println!("marks {} ; lines 20-30: {:?}", m.len(), names);
+}
+
+#[test]
+#[ignore]
+fn profile_full_rescan_loop() {
+    let unit = "    /**\n     * @param items the rows\n     */\n    function total(items, count) {\n        for (const item of items) {\n            if (item.qty > count) { sum += item.price * item.qty; }\n        }\n    }\n";
+    let base = unit.repeat(crate::huge::HUGE_BYTES / unit.len() - 1);
+    let (mock, mut plugin) = install_and_activate();
+    let path = format!("{ROOT}/p.ts");
+    mock.open_editor(&path, "typescript", &base, &[]);
+    for i in 0..30 {
+        // A different text each time, so nothing is skipped as unchanged.
+        let text = format!("{base}// {i}\n");
+        mock.open_editor(&path, "typescript", &text, &[]);
+        plugin.handle_events(&[Event::FileOpened(path.clone())], &mock.invocation());
+    }
+}

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.12.16
+- Full rescans of normal files use ~13% less CPU:
+  - word positions are tracked in the word scan itself (ASCII lines need no column counting);
+  - doc-word and tag lookups skip hashing when there are none, and use FxHash otherwise;
+  - the bracket scan only stops at `f` when anonymous functions are colored.
+- New ignored profiling loop `profile_full_rescan_loop` and `real_file_marks` (`RAINBOW_FILE=<path>`).
+
 ## 0.12.15
 - Variable coloring uses ~28% less CPU (a 3 MB file: ~60 → ~40 ms per full scan):
   - line/column positions are counted over whole slices instead of byte by byte;

@@ -108,9 +108,13 @@ struct WordSinks<'a> {
 impl RainbowThings {
     /// Splits colored words into code words and doc-comment parameters.
     fn store_words(settings: &Settings, out: WordSinks, occ: &[scanner::WordOccurrence], colored: Vec<(Range, Rc<String>)>) {
-        let docs: std::collections::HashSet<(u32, u32)> =
+        let docs: std::collections::HashSet<(u32, u32), crate::words::FastHash> =
             occ.iter().filter(|w| w.doc).map(|w| (w.range.start.line, w.range.start.character)).collect();
-        let (doc, code): (Vec<_>, Vec<_>) = colored.into_iter().partition(|(r, _)| docs.contains(&(r.start.line, r.start.character)));
+        let (doc, code): (Vec<_>, Vec<_>) = if docs.is_empty() {
+            (Vec::new(), colored)
+        } else {
+            colored.into_iter().partition(|(r, _)| docs.contains(&(r.start.line, r.start.character)))
+        };
         *out.doc_words = doc;
         if settings.var_background {
             out.backgrounds.extend(code.into_iter().map(|(r, c)| deco(r, None, Some(with_alpha(&c, 30)))));
