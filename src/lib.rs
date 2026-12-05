@@ -472,10 +472,15 @@ impl RainbowThings {
                     if raw.starts_with('/') {
                         self.forget(&raw);
                     } else {
-                        // A project-relative path: drop the file it ends.
+                        // A project-relative path: forget the file only when
+                        // exactly one open file ends with it (two projects
+                        // can both hold `src/lib.rs`).
                         let tail = format!("/{raw}");
-                        self.files.retain(|p, _| !p.ends_with(&tail));
-                        self.marked.retain(|p| !p.ends_with(&tail));
+                        let mut hits = self.files.keys().filter(|p| p.ends_with(&tail));
+                        if let (Some(p), None) = (hits.next(), hits.next()) {
+                            let p = p.clone();
+                            self.forget(&p);
+                        }
                     }
                 }
                 Event::ProjectClosed(root) => {

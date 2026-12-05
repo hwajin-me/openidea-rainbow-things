@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.12.12
+- Huge files use less memory:
+  - Line offsets are stored for every 16th line (0.5 MB instead of 8 MB for 2M lines); the lines between are found by a short forward search.
+  - Bracket-stack checkpoints are delta-encoded against a key every 16 checkpoints, also when the depth cap drops a stack's bottom; the cap is 128 levels.
+  - Lexer snapshots for incremental re-indexing are kept only at key checkpoints.
+- A project-relative `file-closed` path that matches open files in several projects no longer drops all of them.
+
 ## 0.12.11
 - Variables: neighbor lists are compacted as they grow, so a file repeating the same few names hundreds of thousands of times no longer builds a graph past the 256 MiB limit.
 - Settings changes keep each file's caret and window: a huge file is not redrawn at the top.

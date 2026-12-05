@@ -26,6 +26,11 @@ fn file_closed_forgets_state_and_marks() {
     let path = open(&mock, &mut plugin, "d.rs", "fn d() {}");
     plugin.handle_events(&[Event::Other { kind: "file-closed".into(), data: "\"d.rs\"".into() }], &mock.invocation());
     assert!(!plugin.files.contains_key(&path));
+    // Ambiguous: two open files end with `g.rs`; neither is dropped.
+    plugin.files.insert("/a/g.rs".into(), Default::default());
+    plugin.files.insert("/b/g.rs".into(), Default::default());
+    plugin.handle_events(&[Event::Other { kind: "file-closed".into(), data: "\"g.rs\"".into() }], &mock.invocation());
+    assert!(plugin.files.contains_key("/a/g.rs") && plugin.files.contains_key("/b/g.rs"));
 }
 
 #[test]
@@ -52,6 +57,9 @@ fn huge_index_caps_unclosed_bracket_depth() {
     }
     let h = plugin.files[&path].huge.as_ref().unwrap();
     assert!(h.checkpoints.iter().all(|c| c.len() <= crate::huge::MAX_OPEN_DEPTH));
+    // At most one full depth per checkpoint, plus small fixed overhead.
+    let max = h.checkpoints.len() * (crate::huge::MAX_OPEN_DEPTH * 12 + 64);
+    assert!(h.checkpoint_bytes() <= max, "{} > {max}", h.checkpoint_bytes());
     assert!(h.checkpoints.len() > 100);
 }
 

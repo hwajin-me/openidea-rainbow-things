@@ -276,8 +276,8 @@ impl RainbowThings {
         }
         let mut arrows = Vec::new();
         if settings.brackets {
-            let open = h.checkpoints.get(first as usize).map_or(&[][..], |c| &c[..]);
-            let mut run = scanner::scan_brackets_range(&scanned, settings.kinds_for(path), from, to, a, open, true);
+            let open = h.checkpoints.get(first as usize);
+            let mut run = scanner::scan_brackets_range(&scanned, settings.kinds_for(path), from, to, a, &open, true);
             for br in &mut run.brackets {
                 // Still open at the window's end, but closed further down.
                 // Until the whole file is indexed it is assumed to close.

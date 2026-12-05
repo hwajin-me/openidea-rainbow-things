@@ -11,9 +11,75 @@ pub(crate) const HUGE_BYTES: usize = 4_000_000;
 /// Lines between bracket-stack checkpoints in huge mode.
 pub(crate) const CHECKPOINT_LINES: u32 = 256;
 /// Deepest bracket nesting a huge-file index tracks.
-pub(crate) const MAX_OPEN_DEPTH: usize = 512;
+pub(crate) const MAX_OPEN_DEPTH: usize = 128;
 /// Lines on each side of the caret in that window.
 pub(crate) const WINDOW_LINES: u32 = 300;
+
+/// Lines between stored line offsets.
+const LINE_STRIDE: u32 = 16;
+
+/// Every this many checkpoints one stores its whole stack; the others store
+/// only what differs from it.
+const KEY_EVERY: usize = 16;
+
+/// Bracket stacks at every checkpoint, delta-encoded against the nearest
+/// earlier key checkpoint: a deep stack that barely changes costs its
+/// depth once per `KEY_EVERY` checkpoints instead of at each of them.
+#[derive(Default)]
+pub(crate) struct Checkpoints {
+    keys: Vec<Vec<scanner::Open>>,
+    /// Per checkpoint: `key[skip..skip + shared]` (the depth cap drops the
+    /// bottom of a stack), then its own entries.
+    deltas: Vec<(u16, u16, Box<[scanner::Open]>)>,
+}
+
+impl Checkpoints {
+    pub(crate) fn len(&self) -> usize {
+        self.deltas.len()
+    }
+
+    pub(crate) fn push(&mut self, stack: Vec<scanner::Open>) {
+        let i = self.deltas.len();
+        if i.is_multiple_of(KEY_EVERY) {
+            self.deltas.push((0, stack.len() as u16, Box::default()));
+            self.keys.push(stack);
+            return;
+        }
+        let key = &self.keys[i / KEY_EVERY];
+        let skip = stack.first().and_then(|f| key.iter().position(|o| o == f)).unwrap_or(key.len());
+        let shared = key[skip..].iter().zip(&stack).take_while(|(a, b)| a == b).count();
+        self.deltas.push((skip as u16, shared as u16, stack[shared..].into()));
+    }
+
+    /// The stack open at the start of checkpoint `i`.
+    pub(crate) fn get(&self, i: usize) -> Vec<scanner::Open> {
+        let Some(&(skip, shared, ref own)) = self.deltas.get(i) else { return Vec::new() };
+        let (skip, shared) = (skip as usize, shared as usize);
+        let key = &self.keys[i / KEY_EVERY];
+        let mut v = Vec::with_capacity(shared + own.len());
+        v.extend_from_slice(&key[skip..skip + shared]);
+        v.extend_from_slice(own);
+        v
+    }
+
+    pub(crate) fn truncate(&mut self, n: usize) {
+        self.deltas.truncate(n);
+        self.keys.truncate(n.div_ceil(KEY_EVERY));
+    }
+
+    /// Heap bytes held by the stacks.
+    #[cfg(test)]
+    pub(crate) fn bytes(&self) -> usize {
+        let open = std::mem::size_of::<scanner::Open>();
+        self.keys.iter().map(|k| k.capacity() * open).sum::<usize>()
+            + self.deltas.iter().map(|(_, _, d)| d.len() * open + std::mem::size_of::<(u16, u16, Box<[scanner::Open]>)>()).sum::<usize>()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn iter(&self) -> impl Iterator<Item = Vec<scanner::Open>> + '_ {
+        (0..self.len()).map(|i| self.get(i))
+    }
+}
 
 /// The `WINDOW_LINES`-wide line window centered on `line`.
 pub(crate) fn window_around(line: u32) -> (u32, u32) {
@@ -38,16 +104,19 @@ pub(crate) struct Huge {
     indexed: usize,
     position: openidea_plugin::Position,
     checkpoint_stack: Option<Vec<scanner::Open>>,
-    /// Byte offset of every line start.
+    /// Byte offset of every `LINE_STRIDE`-th line start; the lines between
+    /// are found by searching forward (16x less memory than every line).
     line_starts: Vec<u32>,
+    /// Number of lines in the text.
+    line_count: u32,
     /// Brackets open at the start of every `CHECKPOINT_LINES`-th line, for
     /// the indexed part of the file.
-    pub(crate) checkpoints: Vec<Vec<scanner::Open>>,
+    pub(crate) checkpoints: Checkpoints,
     /// Lexer state at the start of each checkpoint, when the lexer stood
     /// exactly there; lets an edit resume indexing instead of restarting.
-    snapshots: Vec<Option<scanner::Lexer>>,
+    snapshots: Vec<Option<Box<scanner::Lexer>>>,
     /// Snapshot taken with the pending `checkpoint_stack`.
-    pending_snapshot: Option<scanner::Lexer>,
+    pending_snapshot: Option<Box<scanner::Lexer>>,
     /// Unmatched positions added after their own segment (depth overflow,
     /// openers left at the end): `(segment, position)`.
     late: Vec<(u32, (u32, u32))>,
@@ -97,10 +166,51 @@ mod tests {
     }
 
     #[test]
+    fn sparse_line_offsets_match_every_line() {
+        let _mock = openidea_plugin::mock::MockHost::install();
+        let settings = Settings::load();
+        for text in ["a\nbb\n\nccc\né\n".repeat(37), "x\n".repeat(32), "no newline".to_string(), "x\n".repeat(33) + "end"] {
+            let h = Huge::new(text.clone(), "a.rs", &settings);
+            let mut starts = vec![0];
+            starts.extend(text.match_indices('\n').map(|(i, _)| i + 1));
+            assert_eq!(h.lines() as usize, starts.len());
+            for (l, &b) in starts.iter().enumerate() {
+                assert_eq!(h.byte(l as u32), b, "line {l}");
+            }
+            assert_eq!(h.byte(h.lines()), text.len());
+        }
+    }
+
+    #[test]
+    fn reuse_matches_fresh_with_deep_unclosed_stacks() {
+        let _mock = openidea_plugin::mock::MockHost::install();
+        let settings = Settings::load();
+        // Unclosed openers past the depth cap, then ordinary nesting.
+        let base = format!("{}{}", "(\n".repeat(3000), "{ [x] }\n(\n".repeat(6000));
+        for at in [base.len() / 2, base.len() * 9 / 10] {
+            let mut old = Box::new(Huge::new(base.clone(), "a.rs", &settings));
+            index_fully(&mut old, &settings);
+            for (i, c) in old.checkpoints.iter().enumerate() {
+                assert!(c.len() <= MAX_OPEN_DEPTH, "checkpoint {i}");
+            }
+            let mut edited = base.clone();
+            edited.insert_str(at, "(\n");
+            let mut fresh = Huge::new(edited.clone(), "a.rs", &settings);
+            index_fully(&mut fresh, &settings);
+            let mut reused = Huge::reuse(old, edited, "a.rs", &settings);
+            assert!(reused.indexed > 0);
+            index_fully(&mut reused, &settings);
+            let pos = |c: Vec<scanner::Open>| c.iter().map(|o| (o.line, o.col)).collect::<Vec<_>>();
+            assert!(reused.checkpoints.iter().map(pos).eq(fresh.checkpoints.iter().map(pos)), "edit at {at}");
+            assert_eq!(reused.unmatched, fresh.unmatched, "edit at {at}");
+        }
+    }
+
+    #[test]
     fn reuse_after_edit_matches_a_fresh_index() {
         let _mock = openidea_plugin::mock::MockHost::install();
         let settings = Settings::load();
-        let base = "fn a() {\n  let s = \"}\"; /* ( */ (x[1])\n}\n".repeat(4000);
+        let base = "fn a() {\n  let s = \"}\"; /* ( */ (x[1])\n}\n".repeat(12_000);
         for (at, insert) in [(base.len() / 2, "{ ( "), (10, "\"/*"), (base.len() - 3, ")]}"), (base.len() / 3, "\n\n")] {
             let mut old = Box::new(Huge::new(base.clone(), "a.rs", &settings));
             index_fully(&mut old, &settings);
@@ -109,16 +219,18 @@ mod tests {
             let mut fresh = Huge::new(edited.clone(), "a.rs", &settings);
             index_fully(&mut fresh, &settings);
             let mut reused = Huge::reuse(old, edited, "a.rs", &settings);
-            if at > 10_000 {
+            if at > base.len() / 2 - 1 {
                 assert!(reused.indexed > 0, "edit at {at} should resume past the top");
             }
             index_fully(&mut reused, &settings);
             assert_eq!(reused.checkpoints.len(), fresh.checkpoints.len());
-            for (x, y) in reused.checkpoints.iter().zip(&fresh.checkpoints) {
+            for (x, y) in reused.checkpoints.iter().zip(fresh.checkpoints.iter()) {
                 assert_eq!(x.iter().map(|o| (o.line, o.col)).collect::<Vec<_>>(), y.iter().map(|o| (o.line, o.col)).collect::<Vec<_>>());
             }
             assert_eq!(reused.unmatched, fresh.unmatched, "edit at {at}");
             assert_eq!(reused.line_starts, fresh.line_starts, "edit at {at}");
+            assert_eq!(reused.line_count, fresh.line_count, "edit at {at}");
+            assert!((0..=fresh.line_count).all(|l| reused.byte(l) == fresh.byte(l)));
             assert!((0..reused.text.len()).all(|i| reused.code.get(i) == fresh.code.get(i)));
         }
     }
@@ -202,7 +314,14 @@ impl Huge {
     /// already known (they are extended to the end of the text).
     fn with_lines(text: String, mut line_starts: Vec<u32>, path: &str, settings: &Settings) -> Huge {
         let from = *line_starts.last().unwrap_or(&0) as usize;
-        line_starts.extend(text.as_bytes()[from..].iter().enumerate().filter(|(_, b)| **b == b'\n').map(|(i, _)| (from + i) as u32 + 1));
+        let mut line = (line_starts.len() as u32 - 1) * LINE_STRIDE;
+        for (i, _) in text.as_bytes()[from..].iter().enumerate().filter(|(_, b)| **b == b'\n') {
+            line += 1;
+            if line.is_multiple_of(LINE_STRIDE) {
+                line_starts.push((from + i) as u32 + 1);
+            }
+        }
+        let line_count = line + 1;
         // Millions of offsets otherwise retain nearly twice their live allocation.
         line_starts.shrink_to_fit();
         let indent_unit = settings
@@ -226,7 +345,8 @@ impl Huge {
             position: openidea_plugin::Position::new(0, 0),
             checkpoint_stack: None,
             line_starts,
-            checkpoints: Vec::new(),
+            line_count,
+            checkpoints: Checkpoints::default(),
             stack: Vec::new(),
             unmatched: Default::default(),
             snapshots: Vec::new(),
@@ -251,10 +371,12 @@ impl Huge {
         // Compare 4 KiB blocks first, then bytes inside the differing block.
         let block = (0..n).step_by(4096).find(|&i| a[i..n.min(i + 4096)] != b[i..n.min(i + 4096)]).unwrap_or(n);
         let diff = (block..n).find(|&i| a[i] != b[i]).unwrap_or(n);
-        let line = old.line_starts.partition_point(|&s| s as usize <= diff).saturating_sub(1) as u32;
+        let mark = old.line_starts.partition_point(|&s| s as usize <= diff).saturating_sub(1);
+        let from = old.line_starts[mark] as usize;
+        let line = mark as u32 * LINE_STRIDE + a[from..diff.min(a.len())].iter().filter(|&&c| c == b'\n').count() as u32;
         // Lines starting at or before the first change start at the same
         // offsets: only the rest of the text is searched for line breaks.
-        let known = old.line_starts[..=line as usize].to_vec();
+        let known = old.line_starts[..=mark].to_vec();
         let mut h = Huge::with_lines(text, known, path, settings);
         let mut k = (line / CHECKPOINT_LINES) as usize;
         k = k.min(old.checkpoints.len().saturating_sub(1));
@@ -272,11 +394,11 @@ impl Huge {
         // copies of a huge file need not be alive together.
         drop(std::mem::take(&mut old.text));
         h.code = scanner::Bits::with_prefix(&old.code, at, h.text.len());
-        h.lexer = lexer;
+        h.lexer = *lexer;
         h.lexed = at;
         h.indexed = at;
         h.position = openidea_plugin::Position::new(start_line, 0);
-        h.stack = old.checkpoints[k].clone();
+        h.stack = old.checkpoints.get(k);
         h.checkpoints = old.checkpoints;
         h.checkpoints.truncate(k);
         h.snapshots = old.snapshots;
@@ -292,14 +414,27 @@ impl Huge {
         h
     }
 
+    #[cfg(test)]
+    pub(crate) fn checkpoint_bytes(&self) -> usize {
+        self.checkpoints.bytes()
+    }
+
     /// Return the number of indexed line offsets.
     pub(crate) fn lines(&self) -> u32 {
-        self.line_starts.len() as u32
+        self.line_count
     }
 
     /// Return the byte offset for a line, clamped to the end of the text.
     pub(crate) fn byte(&self, line: u32) -> usize {
-        self.line_starts.get(line as usize).map_or(self.text.len(), |b| *b as usize)
+        if line >= self.line_count {
+            return self.text.len();
+        }
+        let bytes = self.text.as_bytes();
+        let mut at = self.line_starts[(line / LINE_STRIDE) as usize] as usize;
+        for _ in 0..line % LINE_STRIDE {
+            at += bytes[at..].iter().position(|&b| b == b'\n').map_or(bytes.len() - at, |p| p + 1);
+        }
+        at
     }
 
     /// Whether bracket indexing has reached the end of the file.
@@ -337,7 +472,10 @@ impl Huge {
             if to == self.indexed { break; }
             if self.checkpoint_stack.is_none() {
                 self.checkpoint_stack = Some(self.stack.clone());
-                self.pending_snapshot = (self.lexed == self.indexed).then(|| self.lexer.clone());
+                // Only at key checkpoints: an edit re-indexes from at most
+                // `KEY_EVERY` checkpoints earlier, for a fraction of the memory.
+                let key = self.checkpoints.len().is_multiple_of(KEY_EVERY);
+                self.pending_snapshot = (key && self.lexed == self.indexed).then(|| Box::new(self.lexer.clone()));
             }
             self.lex_to(to, settings.skip);
             let scanned = scanner::Scanned { text: &self.text, code: std::mem::take(&mut self.code) };
