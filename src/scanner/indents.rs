@@ -82,7 +82,7 @@ pub(crate) fn scan_indents_from(text: &str, indent_width: u32, line0: u32, ignor
             for l in 0..full {
                 push(&mut out, l * indent_width, (l + 1) * indent_width, l as usize, false);
             }
-            if n % indent_width != 0 {
+            if !n.is_multiple_of(indent_width) {
                 push(&mut out, full * indent_width, n, full as usize, true);
             }
             continue;

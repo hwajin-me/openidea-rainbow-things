@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.12.18
+
+- Refactor: event handling moved to `src/events.rs`; `huge` split into `huge/{mod,checkpoints,tests}.rs`. No behavior change.
+
 ## 0.12.17
 
 - Indent guides: lines indented only with spaces compute their levels arithmetically (about 2.5x faster indent scan).

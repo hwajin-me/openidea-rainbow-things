@@ -11,6 +11,7 @@
 //! Both read one per-file scan, keyed by the editor's buffer version.
 
 mod commands;
+mod events;
 mod state;
 mod huge;
 mod palette;
@@ -328,17 +329,6 @@ impl RainbowThings {
     }
 }
 
-/// `{path, line, col, settled}` of a caret-moved event.
-fn parse_caret(data: &str) -> Option<(String, u32, u32, bool)> {
-    let v: serde_json::Value = serde_json::from_str(data).ok()?;
-    Some((
-        v.get("path")?.as_str()?.to_string(),
-        v.get("line")?.as_u64()? as u32,
-        v.get("col")?.as_u64()? as u32,
-        v.get("settled").and_then(|s| s.as_bool()).unwrap_or(true),
-    ))
-}
-
 impl SyntaxDecorations for RainbowThings {
     fn syntax_decorations(&mut self, request: &SyntaxDecorationRequest) -> Vec<SyntaxMark> {
         reset_index_budget();
@@ -382,119 +372,6 @@ impl Plugin for RainbowThings {
         self.continue_indexing();
     }
 }
-
-impl RainbowThings {
-    /// Index a piece more of each huge file; once one is fully indexed its
-    /// window is rebuilt, so brackets that never close get the error color.
-    fn continue_indexing(&mut self) {
-        let settings = self.current_settings();
-        let mut done = Vec::new();
-        for (path, st) in self.files.iter_mut() {
-            if let Some(h) = st.huge.as_mut() {
-                let finished = h.advance(&settings, 0, INDEX_STEP_BYTES);
-                let caught_up = h.pending && h.checkpoints.len() as u32 * CHECKPOINT_LINES > st.window.1.min(h.lines().saturating_sub(1));
-                if finished || caught_up {
-                    Self::build_window(&settings, st, path);
-                    done.push(path.clone());
-                }
-            }
-        }
-        for path in done {
-            self.publish(&path);
-            self.publish_caret(&path);
-        }
-    }
-
-    fn handle(&mut self, events: &[Event], ctx: &Invocation) {
-        // A reactivated plugin (after idle reclaim) has no caret yet: take
-        // it from the focused editor, so a huge file's window is built where
-        // the user is, not at the top.
-        if let Some(ed) = ctx.editor() {
-            let path = ed.path();
-            if let Some(r) = ed.selections().ok().and_then(|s| s.into_iter().next()) {
-                let st = self.files.entry(path).or_default();
-                if st.caret_pos.is_none() {
-                    st.caret_pos = Some((r.start.line, r.start.character));
-                    let l = r.start.line;
-                    st.window = window_around(l);
-                }
-            }
-        }
-        for event in events {
-            match event {
-                Event::FileOpened(path) => {
-                    // A reopened editor starts without our decorations:
-                    // forget what was published so it is sent again.
-                    if let Some(st) = self.files.get_mut(path.as_str()) {
-                        st.published = None;
-                        st.caret_published = None;
-                    }
-                    self.render(path);
-                    // The caret may already sit on a bracket (opened at a line).
-                    if let Some(editor) = ctx.editor().filter(|e| e.path() == *path)
-                        && let Some(r) = editor.selections().ok().and_then(|s| s.into_iter().next()) {
-                        self.caret_moved(path, r.start.line, r.start.character);
-                    }
-                }
-                Event::DocumentChanged(change) => {
-                    let path = Self::resolve(change.project.as_deref(), &change.path);
-                    // Only open editors: a background change (checkout,
-                    // refactoring) must not leave state for unopened files.
-                    if self.files.contains_key(&path) || Self::is_open(&path) {
-                        self.render(&path);
-                    }
-                }
-                Event::Other { kind, .. } if kind == "settings-changed" => {
-                    self.reload_settings();
-                    // Start each file over, but keep where its caret is, so
-                    // a huge file's window stays where the user works.
-                    for st in self.files.values_mut() {
-                        let (caret_pos, window) = (st.caret_pos, st.window);
-                        *st = FileState { caret_pos, window, ..FileState::default() };
-                    }
-                    self.marked.clear();
-                    self.render_open();
-                }
-                Event::Other { kind, data } if kind == "caret-moved" => {
-                    if let Some((path, line, col, _)) = parse_caret(data) {
-                        self.caret_moved(&path, line, col);
-                    }
-                }
-                Event::EditorFocused(Some(path)) => {
-                    if let Some(st) = self.files.get_mut(path.as_str()) {
-                        st.published = None;
-                        st.caret_published = None;
-                    }
-                    self.render(path);
-                }
-                Event::Other { kind, data } if kind == "file-closed" => {
-                    let raw = serde_json::from_str::<String>(data).unwrap_or_else(|_| data.trim_matches('"').to_string());
-                    if raw.starts_with('/') {
-                        self.forget(&raw);
-                    } else {
-                        // A project-relative path: forget the file only when
-                        // exactly one open file ends with it (two projects
-                        // can both hold `src/lib.rs`).
-                        let tail = format!("/{raw}");
-                        let mut hits = self.files.keys().filter(|p| p.ends_with(&tail));
-                        if let (Some(p), None) = (hits.next(), hits.next()) {
-                            let p = p.clone();
-                            self.forget(&p);
-                        }
-                    }
-                }
-                Event::ProjectClosed(root) => {
-                    let prefix = format!("{}/", root.trim_end_matches('/'));
-                    self.files.retain(|p, _| !p.starts_with(&prefix));
-                    self.marked.retain(|p| !p.starts_with(&prefix));
-                }
-                _ => {}
-            }
-        }
-    }
-}
-
-openidea_plugin::register_plugin!(RainbowThings, syntax_decorations);
 
 #[cfg(test)]
 mod tests;
