@@ -19,6 +19,12 @@ pub(crate) fn deco(range: Range, fg: Option<String>, bg: Option<String>) -> Styl
     }
 }
 
+/// Resolve each color/opacity once; decoration strings are owned by the host API.
+fn cached_tint<'a>(cache: &mut std::collections::HashMap<(&'a str, u32), (String, String)>, range: Range, color: &'a str, opacity: u32, foreground: bool) -> StyledDecoration {
+    let pair = cache.entry((color, opacity)).or_insert_with(|| (color.to_owned(), with_alpha(color, opacity)));
+    deco(range, foreground.then(|| pair.0.clone()), Some(pair.1.clone()))
+}
+
 /// A cheap fingerprint of decoration items (no string formatting).
 pub(crate) fn digest(items: &[StyledDecoration]) -> u64 {
     let mut h = 0xcbf29ce484222325u64 ^ items.len() as u64;
@@ -69,6 +75,11 @@ impl RainbowThings {
     ) -> Vec<StyledDecoration> {
         let inside = |r: &Range| window.is_none_or(|(lo, hi)| r.end.line >= lo && r.start.line <= hi);
         let mut items = Vec::new();
+        let mut colors = std::collections::HashMap::new();
+        let opacity = if settings.bracket_bg_opacity > 0 { settings.bracket_bg_opacity }
+            else if !marked && (settings.fallback_opacity > 0 || forced) {
+                if forced { settings.forced_tint } else { settings.fallback_opacity }
+            } else { 0 };
         if settings.brackets {
             let from = window.map_or(0, |(lo, _)| state.brackets.partition_point(|b| b.range.start.line < lo));
             for b in &state.brackets[from..] {
@@ -78,9 +89,9 @@ impl RainbowThings {
                 if !inside(&b.range) || !settings.colored(b) {
                     continue;
                 }
-                let color = settings.bracket_color(b);
-                if let Some(item) = Self::bracket_tint(settings, b.range, &color, marked, forced) {
-                    items.push(item);
+                if items.len() >= MAX_ITEMS - 16 { return items; }
+                if opacity > 0 {
+                    items.push(cached_tint(&mut colors, b.range, settings.bracket_color_ref(b), opacity, true));
                 }
             }
         }
@@ -90,9 +101,8 @@ impl RainbowThings {
             // Arrows follow the brackets' look.
             let from = state.arrows.partition_point(|(r, _)| r.start.line < lo);
             for (r, c) in state.arrows[from..].iter().take_while(|(r, _)| r.start.line <= hi) {
-                if let Some(item) = Self::bracket_tint(settings, *r, c, marked, forced) {
-                    items.push(item);
-                }
+                if items.len() >= MAX_ITEMS - 16 { return items; }
+                if opacity > 0 { items.push(cached_tint(&mut colors, *r, c, opacity, true)); }
             }
         }
         if forced {
@@ -101,7 +111,8 @@ impl RainbowThings {
             let from = state.words.partition_point(|(r, _)| r.start.line < lo);
             for (r, c) in state.words[from..].iter().take_while(|(r, _)| r.start.line <= hi).take(MAX_ITEMS / 2) {
                 // A faint tint too: the host drops text-only colors there.
-                items.push(deco(*r, Some(c.to_string()), Some(with_alpha(c, settings.forced_tint / 2))));
+                if items.len() >= MAX_ITEMS - 16 { return items; }
+                items.push(cached_tint(&mut colors, *r, c, settings.forced_tint / 2, true));
             }
         }
         // Doc-comment parameters: a stronger tint, as the comment color hides
@@ -111,14 +122,22 @@ impl RainbowThings {
             // Saturated colors get two thirds of the tint, so the comment text
             // on top stays readable.
             let tint = if crate::palette::saturation(c) > 0.6 { settings.var_doc_tint * 2 / 3 } else { settings.var_doc_tint };
-            items.push(deco(*r, Some(c.to_string()), Some(with_alpha(c, tint))));
+            if items.len() >= MAX_ITEMS - 16 { return items; }
+            items.push(cached_tint(&mut colors, *r, c, tint, true));
         }
         let from = window.map_or(0, |(lo, _)| state.indents.partition_point(|b| b.range.start.line < lo));
         for b in &state.indents[from..] {
             if window.is_some_and(|(_, hi)| b.range.start.line > hi) {
                 break;
             }
-            items.push(Self::indent_item(settings, b));
+            if items.len() >= MAX_ITEMS - 16 { return items; }
+            let (color, opacity) = match (&settings.indent_error, b.partial) {
+                (Some(err), true) => (err.as_str(), if settings.indent_error_opacity > 0 { settings.indent_error_opacity } else { settings.indent_opacity.max(40) }),
+                _ => (color_for_depth(&settings.indent_palette, settings.colors, b.level), settings.indent_opacity),
+            };
+            let mut range = b.range;
+            if settings.indent_line && !b.partial { range.end.character = range.start.character + 1; }
+            items.push(cached_tint(&mut colors, range, color, opacity, false));
         }
         // Backgrounds are single-line and sorted by line.
         let from = window.map_or(0, |(lo, _)| state.backgrounds.partition_point(|d| d.range.start.line < lo));
@@ -127,21 +146,10 @@ impl RainbowThings {
                 .iter()
                 .take_while(|d| window.is_none_or(|(_, hi)| d.range.start.line <= hi))
                 .filter(|d| inside(&d.range))
+                .take((MAX_ITEMS - 16).saturating_sub(items.len()))
                 .cloned(),
         );
         items
-    }
-
-    /// Brackets and arrows share the same background tint rules.
-    fn bracket_tint(settings: &Settings, range: Range, color: &str, marked: bool, forced: bool) -> Option<StyledDecoration> {
-        let opacity = if settings.bracket_bg_opacity > 0 {
-            settings.bracket_bg_opacity
-        } else if !marked && (settings.fallback_opacity > 0 || forced) {
-            if forced { settings.forced_tint } else { settings.fallback_opacity }
-        } else {
-            return None;
-        };
-        Some(deco(range, Some(color.to_string()), Some(with_alpha(color, opacity))))
     }
 
     /// Build the styled decoration for one indent block.
@@ -215,16 +223,12 @@ impl RainbowThings {
                     Self::border_items(state, b, close, &color, settings.scope_border_strength, true, &mut items);
                     if settings.scope_border_outer > 0 {
                         // The enclosing scopes' lines, fainter, nearest first.
-                        let mut outer: Vec<usize> = (0..o)
-                            .rev()
-                            .take(20_000)
-                            .filter(|&i| {
-                                let ob = &state.brackets[i];
-                                ob.depth < b.depth && ob.partner.is_some_and(|q| q > p)
-                            })
-                            .collect();
-                        outer.sort_by_key(|&i| std::cmp::Reverse(state.brackets[i].depth));
-                        for i in outer.into_iter().take(4) {
+                        let mut parent = b.scope_parent;
+                        for _ in 0..4 {
+                            if parent == u32::MAX { break; }
+                            let i = parent as usize;
+                            if o - i > 20_000 { break; }
+                            parent = state.brackets[i].scope_parent;
                             let ob = &state.brackets[i];
                             let Some(partner) = ob.partner else { continue };
                             let oc = &state.brackets[partner];

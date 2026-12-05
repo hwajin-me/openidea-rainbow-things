@@ -12,7 +12,7 @@ pub(crate) fn color_words(
     path: &str,
     all: &[scanner::WordOccurrence],
     tag_starts: &std::collections::HashSet<(u32, u32)>,
-) -> Vec<(Range, Rc<str>)> {
+) -> Vec<(Range, Rc<String>)> {
     // Name-only filters are decided once per distinct name.
     let mut ids: HashMap<&str, Option<u32>> = HashMap::new();
     let mut names: Vec<&str> = Vec::new();
@@ -74,7 +74,7 @@ pub(crate) fn color_words(
         let hues: Vec<f32> = candidates.iter().map(|c| palette::hue(c)).collect();
         color_graph(&neighbors, &hues, &mut choice);
     }
-    let colors: Vec<Rc<str>> = candidates.into_iter().map(Rc::from).collect();
+    let colors: Vec<Rc<String>> = candidates.into_iter().map(Rc::new).collect();
     occ.into_iter().map(|(r, id)| (r, colors[choice[id as usize]].clone())).collect()
 }
 
@@ -167,11 +167,15 @@ fn color_graph(neighbors: &[Vec<u32>], hues: &[f32], choice: &mut [usize]) {
 }
 
 /// `=>` / `->` tokens colored like a bracket at their nesting depth.
-pub(crate) fn arrow_words(settings: &Settings, arrows: &[(Range, usize)]) -> Vec<(Range, Rc<str>)> {
+pub(crate) fn arrow_words(settings: &Settings, arrows: &[(Range, usize)]) -> Vec<(Range, Rc<String>)> {
+    let mut colors = HashMap::new();
     arrows
         .iter()
         .filter(|(_, d)| !(settings.skip_first_level && *d == 0))
-        .map(|(r, d)| (*r, Rc::from(color_for_depth(&settings.bracket_palette, settings.colors, *d))))
+        .map(|(r, d)| {
+            let color = color_for_depth(&settings.bracket_palette, settings.colors, *d);
+            (*r, colors.entry(color).or_insert_with(|| Rc::new(color.to_owned())).clone())
+        })
         .collect()
 }
 

@@ -217,8 +217,17 @@ impl RainbowThings {
         let Some(state) = self.files.get(path) else { return Vec::new() };
         let key = |r: &Range| (r.start.line, r.start.character);
         let end = |r: &Range| (r.end.line, r.end.character);
-        let mark = |range: Range, color: &str| {
-            SyntaxMark::colored(range, color.to_string(), palette::light_of(color).map_or_else(|| darken(color, settings.light_darken), str::to_string))
+        let mut light_colors = std::collections::HashMap::new();
+        let mut mark = |range: Range, color: &str| {
+            let light = match light_colors.get(color) {
+                Some(light) => String::clone(light),
+                None => {
+                    let light = palette::light_of(color).map_or_else(|| darken(color, settings.light_darken), str::to_string);
+                    light_colors.insert(color.to_owned(), light.clone());
+                    light
+                }
+            };
+            SyntaxMark::colored(range, color.to_owned(), light)
         };
         // Both lists are sorted by start: only the slice inside each
         // requested range is visited (visible lines, not the whole file).
@@ -233,17 +242,19 @@ impl RainbowThings {
                 if end(&b.range) > hi || (!settings.colored(b) && !settings.in_pair(&state.brackets, state.caret, i)) {
                     continue;
                 }
-                let color = settings.bracket_color(b);
+                if out.len() >= MAX_ITEMS { return out; }
+                let color = settings.bracket_color_ref(b);
                 if settings.in_pair(&state.brackets, state.caret, i) {
-                    let text = Self::pair_text(&settings, &color);
+                    let text = Self::pair_text(&settings, color);
                     out.push(SyntaxMark::colored(b.range, text.clone(), text));
                 } else {
-                    out.push(mark(b.range, &color));
+                    out.push(mark(b.range, color));
                 }
             }
             let from = state.arrows.partition_point(|(r, _)| key(r) < lo);
             for (r, c) in state.arrows[from..].iter().take_while(|(r, _)| key(r) <= hi) {
                 if end(r) <= hi {
+                    if out.len() >= MAX_ITEMS { return out; }
                     out.push(mark(*r, c));
                 }
             }
@@ -253,6 +264,7 @@ impl RainbowThings {
                     break;
                 }
                 if end(r) <= hi {
+                    if out.len() >= MAX_ITEMS { return out; }
                     out.push(mark(*r, c));
                 }
             }

@@ -344,8 +344,13 @@ impl Settings {
 
     /// Resolve the palette color for a bracket and its depth.
     pub(crate) fn bracket_color(&self, b: &Bracket) -> String {
+        self.bracket_color_ref(b).to_owned()
+    }
+
+    /// Borrow a resolved color so render caches can reuse palette strings.
+    pub(crate) fn bracket_color_ref(&self, b: &Bracket) -> &str {
         match (&self.unmatched, b.partner.is_none() && !b.outside) {
-            (Some(c), true) => c.clone(),
+            (Some(c), true) => c,
             _ => {
                 let k = match b.ch {
                     '(' | ')' => 0,
@@ -354,7 +359,7 @@ impl Settings {
                     _ => 3,
                 };
                 let pal = self.kind_palettes[k].as_ref().unwrap_or(&self.bracket_palette);
-                color_for_depth(pal, self.colors, b.depth).to_string()
+                color_for_depth(pal, self.colors, b.depth)
             }
         }
     }

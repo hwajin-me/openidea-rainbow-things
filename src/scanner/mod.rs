@@ -6,6 +6,8 @@ mod brackets;
 mod indents;
 mod words;
 mod tags;
+mod lexer;
+pub(crate) use lexer::Lexer;
 
 pub(crate) use brackets::*;
 pub(crate) use indents::*;
@@ -224,100 +226,10 @@ fn word_before(text: &str, i: usize) -> bool {
 /// Classify every byte once; brackets and words both read this.
 pub(crate) fn scan<'a>(text: &'a str, lang: &Lang, skip: Skip) -> Scanned<'a> {
     let mut code = Bits::ones(text.len());
-    lex_range(text, lang, skip, &mut code, 0, text.len());
+    Lexer::default().advance(text, lang, skip, &mut code, 0, text.len());
     Scanned { text, code }
 }
 
-/// Marks comments and strings starting in bytes `from..to` (`from` must be
-/// outside any comment or string). Returns where lexing stopped: `to`, or
-/// further when a comment or string runs past it. Resuming from there gives
-/// the same result as one pass, so huge files are lexed in pieces.
-pub(crate) fn lex_range(text: &str, lang: &Lang, skip: Skip, code: &mut Bits, from: usize, to: usize) -> usize {
-    let bytes = text.as_bytes();
-    let n = bytes.len();
-    let mark = |code: &mut Bits, from: usize, to: usize, on: bool| {
-        if on {
-            code.clear(from, to.min(n));
-        }
-    };
-    let mut starters = [false; 256];
-    for b in *b"\"'`" {
-        starters[b as usize] = true;
-    }
-    for t in lang.line_comments.iter().chain(lang.block_comment.iter().map(|(o, _)| o)) {
-        if let Some(b) = t.as_bytes().first() {
-            starters[*b as usize] = true;
-        }
-    }
-    let mut i = from;
-    'outer: while i < to.min(n) {
-        let ch = bytes[i];
-        // Fast path: most bytes start nothing.
-        if !starters[ch as usize] {
-            i += 1;
-            continue;
-        }
-        if let Some((open, close)) = lang.block_comment
-            && starts_at(bytes, i, open) {
-            let mut j = i + open.len();
-            while j < n && !starts_at(bytes, j, close) {
-                j += 1;
-            }
-            let end = (j + close.len()).min(n);
-            mark(code, i, end, skip.comments);
-            i = end;
-            continue;
-        }
-        for lc in lang.line_comments {
-            if starts_at(bytes, i, lc) {
-                let j = bytes[i..].iter().position(|b| *b == b'\n').map_or(n, |k| i + k);
-                mark(code, i, j, skip.comments);
-                i = j;
-                continue 'outer;
-            }
-        }
-        let quote = match ch {
-            b'"' => true,
-            b'`' => lang.backtick_strings,
-            b'\'' if lang.single_quote_strings => true,
-            b'\'' => {
-                // Rust-style: a char literal only when it closes right away.
-                let mut it = text[i + 1..].chars();
-                let is_char = matches!((it.next(), it.next()), (Some('\\'), _) | (Some(_), Some('\'')));
-                if !is_char {
-                    i += 1; // a lifetime or label
-                    continue;
-                }
-                true
-            }
-            _ => false,
-        };
-        if quote {
-            let spans_lines = ch == b'`' || (ch == b'"' && lang.multiline_strings);
-            let mut j = i + 1;
-            while j < n {
-                let c = bytes[j];
-                if c == b'\\' {
-                    j += 2;
-                    continue;
-                }
-                if c == ch {
-                    j += 1;
-                    break;
-                }
-                if c == b'\n' && !spans_lines {
-                    break; // an unterminated quote ends at the line break
-                }
-                j += 1;
-            }
-            mark(code, i, j, skip.strings);
-            i = j.min(n).max(i + 1);
-            continue;
-        }
-        i += 1;
-    }
-    i
-}
 
 
 #[cfg(test)]

@@ -20,12 +20,12 @@ pub(super) struct FileState {
     /// Scanned brackets in source order.
     pub(super) brackets: Vec<Bracket>,
     /// `=>` / `->` tokens and their depth colors.
-    pub(super) arrows: Vec<(Range, Rc<str>)>,
+    pub(super) arrows: Vec<(Range, Rc<String>)>,
     /// Colored identifiers: range and color.
-    pub(super) words: Vec<(Range, Rc<str>)>,
+    pub(super) words: Vec<(Range, Rc<String>)>,
     /// Doc-comment parameter names: always drawn as tinted styled text, since
     /// the editor's comment color paints over plugin text colors.
-    pub(super) doc_words: Vec<(Range, Rc<str>)>,
+    pub(super) doc_words: Vec<(Range, Rc<String>)>,
     /// Indent blocks, sorted by line; turned into items only when published.
     pub(super) indents: Vec<scanner::IndentBlock>,
     /// Variable and tag backgrounds when enabled.
@@ -100,14 +100,14 @@ impl FileState {
 /// Where colored words go (borrowed field by field, so a huge file's text
 /// can stay borrowed meanwhile).
 struct WordSinks<'a> {
-    words: &'a mut Vec<(Range, Rc<str>)>,
-    doc_words: &'a mut Vec<(Range, Rc<str>)>,
+    words: &'a mut Vec<(Range, Rc<String>)>,
+    doc_words: &'a mut Vec<(Range, Rc<String>)>,
     backgrounds: &'a mut Vec<StyledDecoration>,
 }
 
 impl RainbowThings {
     /// Splits colored words into code words and doc-comment parameters.
-    fn store_words(settings: &Settings, out: WordSinks, occ: &[scanner::WordOccurrence], colored: Vec<(Range, Rc<str>)>) {
+    fn store_words(settings: &Settings, out: WordSinks, occ: &[scanner::WordOccurrence], colored: Vec<(Range, Rc<String>)>) {
         let docs: std::collections::HashSet<(u32, u32)> =
             occ.iter().filter(|w| w.doc).map(|w| (w.range.start.line, w.range.start.character)).collect();
         let (doc, code): (Vec<_>, Vec<_>) = colored.into_iter().partition(|(r, _)| docs.contains(&(r.start.line, r.start.character)));
@@ -195,10 +195,14 @@ impl RainbowThings {
             let unit = settings.indent_auto.then(|| scanner::detect_indent(text)).flatten().unwrap_or(settings.indent_width);
             state.indents = scanner::scan_indents_from(text, unit, 0, &settings.indent_ignore);
         }
-        let tag_words: Vec<(Range, Rc<str>)> = if settings.brackets && settings.tags && settings.tag_extensions.contains(&ext) {
+        let tag_words: Vec<(Range, Rc<String>)> = if settings.brackets && settings.tags && settings.tag_extensions.contains(&ext) {
+            let mut colors = std::collections::HashMap::new();
             scanner::scan_tags(text)
                 .into_iter()
-                .map(|t| (t.range, Rc::from(color_for_depth(&settings.bracket_palette, settings.colors, t.depth))))
+                .map(|t| {
+                    let color = color_for_depth(&settings.bracket_palette, settings.colors, t.depth);
+                    (t.range, colors.entry(color).or_insert_with(|| Rc::new(color.to_owned())).clone())
+                })
                 .collect()
         } else {
             Vec::new()

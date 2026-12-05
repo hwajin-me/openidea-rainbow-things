@@ -105,6 +105,8 @@ pub(crate) struct Bracket {
     pub(crate) partner: Option<usize>,
     /// Matched, but its partner lies outside the scanned lines.
     pub(crate) outside: bool,
+    /// Nearest matched enclosing opener, or the sentinel when absent.
+    pub(crate) scope_parent: u32,
 }
 
 /// An open bracket carried across scanned ranges.
@@ -129,6 +131,8 @@ pub(crate) struct BracketRun {
     pub(crate) unmatched: Vec<(u32, u32)>,
     /// `=>` / `->` tokens (two columns) with the number of brackets open around them.
     pub(crate) arrows: Vec<(Range, usize)>,
+    /// Position immediately after the scanned bytes, for byte-bounded indexing.
+    pub(crate) end: Position,
 }
 
 fn opener_of(close: char) -> char {
@@ -185,8 +189,15 @@ pub(crate) fn scan_brackets_range(
     open: &[Open],
     keep: bool,
 ) -> BracketRun {
+    scan_brackets_from(s, kinds, from..to, Position::new(line0, 0), open, keep)
+}
+
+/// Continue a bracket scan at a UTF-8 boundary, including inside a long line.
+pub(crate) fn scan_brackets_from(s: &Scanned, kinds: Kinds, span: std::ops::Range<usize>, position: Position, open: &[Open], keep: bool) -> BracketRun {
+    let (from, to) = (span.start, span.end);
     let bytes = s.text.as_bytes();
-    let mut cur = Cursor::at_line(s.text, from, line0);
+    let mut cur = Cursor::at_line(s.text, from, position.line);
+    cur.col = position.character;
     let mut out: Vec<Bracket> = Vec::new();
     let mut unmatched = Vec::new();
     let mut arrows = Vec::new();
@@ -275,7 +286,7 @@ pub(crate) fn scan_brackets_range(
             let idx = keep.then_some(out.len());
             stack.push((ch, idx, p.line, p.character));
             if keep {
-                out.push(Bracket { range, depth: stack.len() - 1, ch, partner: None, outside: false });
+                out.push(Bracket { range, depth: stack.len() - 1, ch, partner: None, outside: false, scope_parent: u32::MAX });
             }
             continue;
         }
@@ -306,7 +317,7 @@ pub(crate) fn scan_brackets_range(
             unmatched.push((p.line, p.character));
         }
         if keep {
-            out.push(Bracket { range, depth, ch, partner, outside });
+            out.push(Bracket { range, depth, ch, partner, outside, scope_parent: u32::MAX });
         }
     }
     if to >= bytes.len() {
@@ -317,7 +328,16 @@ pub(crate) fn scan_brackets_range(
             }
         }
     }
-    BracketRun { brackets: out, stack: stack.into_iter().map(|(ch, _, line, col)| Open { ch, line, col }).collect(), unmatched, arrows }
+    let mut enclosing = Vec::new();
+    for (i, bracket) in out.iter_mut().enumerate() {
+        bracket.scope_parent = enclosing.last().copied().unwrap_or(u32::MAX);
+        if let Some(partner) = bracket.partner {
+            if partner > i { enclosing.push(i as u32); }
+            else { enclosing.pop(); }
+        }
+    }
+    let end = cur.at(to.min(bytes.len()));
+    BracketRun { end, brackets: out, stack: stack.into_iter().map(|(ch, _, line, col)| Open { ch, line, col }).collect(), unmatched, arrows }
 }
 
 /// Brackets with C-like rules and every kind enabled.
@@ -331,23 +351,68 @@ pub(crate) fn scan_brackets(text: &str) -> Vec<Bracket> {
 /// opening bracket's index.
 pub(crate) fn scope_at(brackets: &[Bracket], line: u32, col: u32) -> Option<usize> {
     let at = (line, col);
-    let mut best: Option<usize> = None;
-    for (i, b) in brackets.iter().enumerate() {
-        let Some(p) = b.partner.filter(|p| *p > i) else { continue };
-        let open = (b.range.start.line, b.range.start.character);
-        let close = (brackets[p].range.end.line, brackets[p].range.end.character);
-        if open <= at && at <= close && best.is_none_or(|o| brackets[o].depth < b.depth) {
-            best = Some(i);
+    let key = |b: &Bracket| (b.range.start.line, b.range.start.character);
+    let i = brackets.partition_point(|b| key(b) <= at).checked_sub(1)?;
+    let best = enclosing_at(brackets, i, at);
+    // At adjacent pairs' shared boundary the earlier pair wins equal depths.
+    if key(&brackets[i]) == at && i > 0 {
+        let previous = enclosing_at(brackets, i - 1, at);
+        if let Some(previous) = previous
+            && best.is_none_or(|best| brackets[previous].depth >= brackets[best].depth) {
+            return Some(previous);
         }
     }
     best
 }
 
+/// Follow only matched scope ancestors, skipping arbitrarily many siblings.
+fn enclosing_at(brackets: &[Bracket], i: usize, at: (u32, u32)) -> Option<usize> {
+    let mut candidate = Some(i);
+    while let Some(i) = candidate {
+        let b = &brackets[i];
+        if let Some(p) = b.partner.filter(|p| *p > i) {
+            let end = brackets[p].range.end;
+            if at <= (end.line, end.character) { return Some(i); }
+        }
+        candidate = (b.scope_parent != u32::MAX).then_some(b.scope_parent as usize);
+    }
+    None
+}
+
 /// Find the bracket at the caret or immediately to its left.
 pub(crate) fn bracket_at(brackets: &[Bracket], line: u32, col: u32) -> Option<usize> {
     let hit = |c: u32| {
-        brackets.iter().position(|b| b.ch != NOT_A_BRACKET && b.range.start.line == line && b.range.start.character == c)
+        let i = brackets.partition_point(|b| (b.range.start.line, b.range.start.character) < (line, c));
+        brackets.get(i).filter(|b| b.ch != NOT_A_BRACKET && (b.range.start.line, b.range.start.character) == (line, c)).map(|_| i)
     };
     hit(col).or_else(|| col.checked_sub(1).and_then(hit))
 }
 
+#[cfg(test)]
+mod lookup_tests {
+    use super::*;
+
+    #[test]
+    fn binary_scope_lookup_matches_linear_reference() {
+        let alphabet = b"()[]<>x";
+        for mut value in 0..alphabet.len().pow(4) {
+            let mut text = String::new();
+            for _ in 0..4 {
+                text.push(alphabet[value % alphabet.len()] as char);
+                value /= alphabet.len();
+            }
+            let brackets = scan_brackets(&text);
+            for col in 0..=text.len() as u32 {
+                let mut best: Option<usize> = None;
+                for (i, b) in brackets.iter().enumerate() {
+                    let Some(p) = b.partner.filter(|p| *p > i) else { continue };
+                    if b.range.start.character <= col && col <= brackets[p].range.end.character
+                        && best.is_none_or(|o| brackets[o].depth < b.depth) {
+                        best = Some(i);
+                    }
+                }
+                assert_eq!(scope_at(&brackets, 0, col), best, "{text:?} at {col}");
+            }
+        }
+    }
+}

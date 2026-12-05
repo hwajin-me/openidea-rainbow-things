@@ -27,6 +27,10 @@ pub(crate) struct Huge {
     pub(crate) code: scanner::Bits,
     /// Bytes before this are lexed.
     lexed: usize,
+    lexer: scanner::Lexer,
+    indexed: usize,
+    position: openidea_plugin::Position,
+    checkpoint_stack: Option<Vec<scanner::Open>>,
     /// Byte offset of every line start.
     line_starts: Vec<u32>,
     /// Brackets open at the start of every `CHECKPOINT_LINES`-th line, for
@@ -42,6 +46,62 @@ pub(crate) struct Huge {
     pub(crate) built: (u32, u32),
     /// The window was built before indexing reached it (indents only).
     pub(crate) pending: bool,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn byte_chunks_preserve_bracket_positions_and_stacks() {
+        let _mock = openidea_plugin::mock::MockHost::install();
+        let settings = Settings::load();
+        let text = "{\n  é([]) /* } */\n}\n)\n".repeat(70);
+        let full = scanner::scan(&text, &Lang::for_path("a.rs"), settings.skip);
+        let run = scanner::scan_brackets_range(&full, settings.kinds, 0, text.len(), 0, &[], false);
+        let mut expected: std::collections::HashSet<_> = run.unmatched.into_iter().collect();
+        expected.extend(run.stack.iter().map(|o| (o.line, o.col)));
+        let mut h = Huge::new(text, "a.rs", &settings);
+        assert_eq!(h.line_starts.len(), h.line_starts.capacity());
+        while !h.complete() {
+            INDEX_BUDGET.with(|b| b.set(7));
+            let before = h.indexed;
+            h.advance(&settings, u32::MAX, 0);
+            assert!((1..=7).contains(&(h.indexed - before)));
+        }
+        assert_eq!(h.unmatched, expected);
+        assert!(h.stack.is_empty());
+        reset_index_budget();
+    }
+
+    #[test]
+    fn long_tokens_and_checkpoint_chunks_obey_call_budget() {
+        let _mock = openidea_plugin::mock::MockHost::install();
+        let settings = Settings::load();
+        for prefix in ["{/*", "{\"", "{ "] {
+            // One enormous checkpoint, including an unterminated comment/string.
+            let text = format!("{prefix}{}", "x".repeat(MAX_INDEX_BYTES_PER_CALL * 2 + 31));
+            let mut h = Huge::new(text, "a.rs", &settings);
+            let mut calls = 0;
+            while !h.complete() {
+                reset_index_budget();
+                let before = h.indexed;
+                h.advance(&settings, u32::MAX, 0);
+                assert!(h.indexed > before);
+                assert!(h.indexed - before <= MAX_INDEX_BYTES_PER_CALL);
+                assert_eq!(h.lexed, h.indexed);
+                // Repeated advances in the same host call share its budget.
+                h.advance(&settings, u32::MAX, 0);
+                assert!(h.indexed - before <= MAX_INDEX_BYTES_PER_CALL);
+                calls += 1;
+            }
+            assert_eq!(calls, 3);
+            assert_eq!(h.checkpoints.len(), 1);
+            assert!(h.unmatched.contains(&(0, 0)));
+            assert_eq!(h.stack.len(), 1);
+            assert_eq!(h.code.get(h.text.len() - 1), prefix == "{ ");
+        }
+    }
 }
 
 /// Most bytes indexed in one call, so a jump far into an unindexed file
@@ -66,6 +126,8 @@ impl Huge {
     pub(crate) fn new(text: String, path: &str, settings: &Settings) -> Huge {
         let mut line_starts = vec![0u32];
         line_starts.extend(text.bytes().enumerate().filter(|(_, b)| *b == b'\n').map(|(i, _)| i as u32 + 1));
+        // Millions of offsets otherwise retain nearly twice their live allocation.
+        line_starts.shrink_to_fit();
         let indent_unit = settings
             .indent_auto
             .then(|| {
@@ -82,6 +144,10 @@ impl Huge {
             text,
             lang: Lang::for_path(path),
             lexed: 0,
+            lexer: scanner::Lexer::default(),
+            indexed: 0,
+            position: openidea_plugin::Position::new(0, 0),
+            checkpoint_stack: None,
             line_starts,
             checkpoints: Vec::new(),
             stack: Vec::new(),
@@ -104,13 +170,14 @@ impl Huge {
 
     /// Whether bracket indexing has reached the end of the file.
     pub(crate) fn complete(&self) -> bool {
-        self.checkpoints.len() as u32 * CHECKPOINT_LINES >= self.lines()
+        self.indexed >= self.text.len()
     }
 
-    /// Advance lexical classification through at least this byte offset.
+    /// Advance lexical classification through this byte offset.
     pub(crate) fn lex_to(&mut self, to: usize, skip: Skip) {
         if self.lexed < to {
-            self.lexed = scanner::lex_range(&self.text, &self.lang, skip, &mut self.code, self.lexed, to);
+            self.lexer.advance(&self.text, &self.lang, skip, &mut self.code, self.lexed, to);
+            self.lexed = to;
         }
     }
 
@@ -121,33 +188,36 @@ impl Huge {
             return false;
         }
         let mut budget_end: Option<usize> = None;
-        let begin = self.byte(self.checkpoints.len() as u32 * CHECKPOINT_LINES);
-        let cap = begin + INDEX_BUDGET.with(|b| b.get());
-        while !self.complete() {
+        let begin = self.indexed;
+        let cap = begin.saturating_add(INDEX_BUDGET.with(|b| b.get()));
+        while !self.complete() && self.indexed < cap {
             let start = self.checkpoints.len() as u32 * CHECKPOINT_LINES;
-            if self.byte(start) >= cap {
-                break;
-            }
             if start > line {
-                let end = *budget_end.get_or_insert(self.byte(start) + extra);
-                if self.byte(start) >= end {
-                    break;
-                }
+                let end = *budget_end.get_or_insert(self.indexed + extra);
+                if self.indexed >= end { break; }
             }
             let next = (start + CHECKPOINT_LINES).min(self.lines());
-            let (from, to) = (self.byte(start), self.byte(next));
+            let checkpoint_end = self.byte(next);
+            let mut to = checkpoint_end.min(cap);
+            while !self.text.is_char_boundary(to) { to -= 1; }
+            if to == self.indexed { break; }
+            self.checkpoint_stack.get_or_insert_with(|| self.stack.clone());
             self.lex_to(to, settings.skip);
-            self.checkpoints.push(self.stack.clone());
-            if settings.brackets {
-                let scanned = scanner::Scanned { text: &self.text, code: std::mem::take(&mut self.code) };
-                let run = scanner::scan_brackets_range(&scanned, settings.kinds, from, to, start, &self.stack, false);
-                self.code = scanned.code;
-                self.unmatched.extend(run.unmatched);
-                self.stack = run.stack;
+            let scanned = scanner::Scanned { text: &self.text, code: std::mem::take(&mut self.code) };
+            // With brackets disabled, still advance line/column without any kinds.
+            let mut kinds = settings.kinds;
+            if !settings.brackets { kinds.round = false; kinds.square = false; kinds.curly = false; kinds.angle = false; }
+            let run = scanner::scan_brackets_from(&scanned, kinds, self.indexed..to, self.position, &self.stack, false);
+            self.code = scanned.code;
+            self.unmatched.extend(run.unmatched);
+            self.stack = run.stack;
+            self.position = run.end;
+            self.indexed = to;
+            if to == checkpoint_end {
+                self.checkpoints.push(self.checkpoint_stack.take().unwrap());
             }
         }
-        let spent = self.byte(self.checkpoints.len() as u32 * CHECKPOINT_LINES) - begin;
-        INDEX_BUDGET.with(|b| b.set(b.get().saturating_sub(spent)));
+        INDEX_BUDGET.with(|b| b.set(b.get().saturating_sub(self.indexed - begin)));
         if self.complete() {
             self.unmatched.extend(self.stack.iter().map(|o| (o.line, o.col)));
             return true;
