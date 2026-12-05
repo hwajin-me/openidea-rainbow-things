@@ -342,3 +342,14 @@ fn jsx_detection_leaves_generics_and_comparisons_alone() {
     assert!(!Lang::for_path("a.ts").has(scanner::JSX) && Lang::for_path("a.tsx").has(scanner::JSX));
     assert!(!code_at("a.ts", "const v = <Foo>bar; s = \"(\";\n", "(\";"));
 }
+
+#[test]
+fn generic_defaults_and_lowercase_type_params_are_not_jsx() {
+    for src in ["const f = <T = unknown>(x: T) => x;\nconst s = \"(\";\n", "type F = <t>(x: t) => t;\nconst s = \"(\";\n"] {
+        let s = crate::scanner::scan(src, &crate::scanner::Lang::for_path("a.tsx"), crate::scanner::Skip::default());
+        assert!(!s.code.get(src.find("\"(").unwrap() + 1), "string stays hidden: {src}");
+    }
+    let src = "const a = <div>it's</div>;\nconst b = <p title=\"x\">y</p>;\n";
+    let s = crate::scanner::scan(src, &crate::scanner::Lang::for_path("a.tsx"), crate::scanner::Skip::default());
+    assert!(s.code.get(src.find("const b").unwrap()), "JSX still detected");
+}

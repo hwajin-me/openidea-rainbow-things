@@ -102,6 +102,10 @@ pub(crate) fn span_around(text: &str, center: usize, brackets: bool, words: bool
     while !text.is_char_boundary(s) {
         s += 1;
     }
+    // Start on a word boundary, so the first word is not a cut-off tail.
+    while s > 0 && s < center && e - s < MAX_SPAN_BYTES && (bytes[s - 1].is_ascii_alphanumeric() || bytes[s - 1] == b'_') {
+        s -= 1;
+    }
     while e < bytes.len() && (!text.is_char_boundary(e) || bytes[e].is_ascii_alphanumeric() || bytes[e] == b'_') {
         e += 1;
     }

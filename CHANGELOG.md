@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.12.22
+
+- Lexer: 0 disagreements with tree-sitter on comments/strings across ~24k files (JS/TS/TSX/Ruby/Rust/C/Go/Java/Python/Kotlin):
+  - JSX text: quotes, apostrophes and `//` in element text are plain text; `{...}` is code (`.js/.jsx/.mjs/.cjs/.tsx`, not `.ts`). Generics (`<T,>`, `<T extends U>`, `<T = X>`, `<t>(x)`) and comparisons stay code.
+  - Ruby: `#{}` is code in heredocs, regexes and `%W %I %Q %r %()` literals; multi-line `/x` regexes.
+- Very long lines (minified files) in windowed mode are colored in a byte span around the caret that follows it, instead of not at all.
+
 ## 0.12.21
 
 - Lexer fixes found by a tree-sitter differential run over real repos (JS/TS/TSX/Ruby/Rust/C/Go/Java/Python):

@@ -247,14 +247,16 @@ pub(super) fn jsx_can_start(bytes: &[u8], i: usize) -> bool {
     }
     match bytes.get(k) {
         // `type F = <T>(x: T) => T`: a generic function type.
-        Some(b'>') => !(next.is_ascii_uppercase() && bytes.get(k + 1) == Some(&b'(')),
+        Some(b'>') => bytes.get(k + 1) != Some(&b'('),
         Some(b'/' | b'\n' | b'\r') => true,
         Some(b' ' | b'\t') => {
             while matches!(bytes.get(k), Some(b' ' | b'\t')) {
                 k += 1;
             }
-            // `<T extends U>`: a type parameter.
-            !(bytes[k..].starts_with(b"extends") && bytes.get(k + 7).is_some_and(|b| b.is_ascii_whitespace()))
+            // `<T extends U>` / `<T = unknown>` / `<T, U>`: type parameters.
+            let extends = bytes[k..].starts_with(b"extends") && bytes.get(k + 7).is_some_and(|b| b.is_ascii_whitespace());
+            let default = bytes.get(k) == Some(&b'=') && bytes.get(k + 1) != Some(&b'{') && bytes.get(k + 1) != Some(&b'"') && bytes.get(k + 1) != Some(&b'\'');
+            !(extends || default || bytes.get(k) == Some(&b','))
         }
         _ => false,
     }
