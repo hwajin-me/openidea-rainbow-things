@@ -8,8 +8,24 @@ use rules::*;
 mod tests;
 
 
-/// Nesting cap for string interpolations: lexer snapshots clone the stack.
+/// Nesting cap for string interpolations and JSX braces: lexer snapshots
+/// clone the stack.
 const MAX_INTERPOLATION_DEPTH: usize = 64;
+
+/// Nesting cap for JSX elements (a counter; deeper elements share it).
+const MAX_JSX_DEPTH: u16 = 64;
+
+/// Bytes `step_jsx_tag` acts on outside attribute strings and comments.
+const JSX_TAG_STOPS: [bool; 256] = {
+    let mut stops = [false; 256];
+    let special = b"\"'{}>/()[];,<";
+    let mut k = 0;
+    while k < special.len() {
+        stops[special[k] as usize] = true;
+        k += 1;
+    }
+    stops
+};
 
 /// Where the lexer is: in code, or inside a comment or literal.
 #[derive(Default, Clone, Copy)]
@@ -24,13 +40,23 @@ enum Mode {
     Quote(Quote),
     /// A Rust raw string `r#"..."#`, closed by `"` and `hashes` `#`s.
     RawString { hashes: usize },
-    /// A JavaScript or Ruby regular expression literal.
-    Regex { escaped: bool, in_class: bool },
+    /// A JavaScript or Ruby regular expression literal; `multiline` for a
+    /// Ruby regex opened at the end of a line.
+    Regex { escaped: bool, in_class: bool, multiline: bool },
     /// The body of a here-document (`Lexer::heredoc`), from the line after
     /// its opener.
     Heredoc,
-    /// A Ruby percent literal `%w[..]`; `depth` counts nested openers.
-    Percent { open: u8, close: u8, depth: u32, escaped: bool },
+    /// A Ruby percent literal `%w[..]`; `depth` counts nested openers and
+    /// `interpolating` forms (`%W`, `%r`, `%(`) embed `#{..}`.
+    Percent { open: u8, close: u8, depth: u32, escaped: bool, interpolating: bool },
+    /// Inside a JSX tag `<a b="c" d={e}>` (code, except attribute strings
+    /// and comments); `depth` elements enclose it, `closing` for `</a>`,
+    /// `quote` is the delimiter of the attribute string being read, `/` or
+    /// `*` in a `//` or `/* */` comment between attributes, or 0.
+    JsxTag { depth: u16, closing: bool, quote: u8 },
+    /// JSX text inside `depth` open elements: code where quotes and `//`
+    /// are plain text; `{..}` embeds code, `<` starts a tag.
+    JsxText { depth: u16 },
 }
 
 /// The state of a quoted literal.
@@ -47,11 +73,11 @@ struct Quote {
     triple: bool,
 }
 
-/// An interpolation `${...}` / `#{...}` inside a string: the string to go
-/// back to and how many `{` are open in the embedded code.
+/// Embedded code: an interpolation `${...}` / `#{...}` inside a literal or
+/// a JSX `{...}`: the mode to go back to and how many `{` are open in it.
 #[derive(Clone, Copy)]
 struct Interpolation {
-    string: Quote,
+    resume: Mode,
     braces: u32,
 }
 
@@ -159,8 +185,19 @@ impl Lexer {
             }
             Mode::RawString { .. } => Some((run(&|b| b == b'"'), skip.strings)),
             // A body line up to its break; line starts go to `step`.
-            Mode::Heredoc if i > 0 && bytes[i - 1] != b'\n' => Some((run(&|b| b == b'\n'), skip.strings)),
-            Mode::Percent { open, close, escaped: false, .. } => Some((run(&|b| b == open || b == close || b == b'\\'), skip.strings)),
+            Mode::Heredoc if i > 0 && bytes[i - 1] != b'\n' => {
+                let sigil = self.heredoc.filter(|h| h.interpolating).and(lang.interpolation).map(|(_, s)| s);
+                Some((run(&|b| b == b'\n' || Some(b) == sigil), skip.strings))
+            }
+            Mode::Percent { open, close, escaped: false, interpolating, .. } => {
+                let sigil = lang.interpolation.filter(|_| interpolating).map(|(_, s)| s);
+                Some((run(&|b| b == open || b == close || b == b'\\' || Some(b) == sigil), skip.strings))
+            }
+            Mode::JsxText { .. } => Some((run(&|b| b == b'<' || b == b'{'), false)),
+            Mode::JsxTag { quote: 0, .. } => Some((run(&|b| JSX_TAG_STOPS[b as usize]), false)),
+            Mode::JsxTag { quote: b'/', .. } => Some((run(&|b| b == b'\n'), skip.comments)),
+            Mode::JsxTag { quote: b'*', .. } => Some((run(&|b| b == b'*'), skip.comments)),
+            Mode::JsxTag { quote, .. } => Some((run(&|b| b == quote), skip.strings)),
             _ => None,
         }
     }
@@ -169,6 +206,7 @@ impl Lexer {
     fn step(&mut self, text: &str, lang: &Lang, skip: Skip, i: usize, slash: &mut SlashScan) -> Step {
         let bytes = text.as_bytes();
         let ch = bytes[i];
+        let interpolation = self.interpolation_at(bytes, lang, i);
         match &mut self.mode {
             // A lone `\r` ends a line too (classic Mac line breaks).
             Mode::Line if ch == b'\n' || ch == b'\r' => {
@@ -208,16 +246,20 @@ impl Lexer {
                 }
                 hide(skip.strings)
             }
-            Mode::Regex { escaped, in_class } => {
+            Mode::Regex { escaped, in_class, multiline } => {
                 if *escaped {
                     *escaped = false;
                 } else if ch == b'\\' {
                     *escaped = true;
+                } else if lang.has(RUBY_LITERALS) && interpolation {
+                    // Ruby `/a#{b}c/`.
+                    let resume = self.mode;
+                    return self.open_interpolation(resume, skip);
                 } else if ch == b'[' {
                     *in_class = true;
                 } else if ch == b']' {
                     *in_class = false;
-                } else if ch == b'\n' {
+                } else if ch == b'\n' && !*multiline {
                     self.mode = Mode::Code;
                     return Step::Again;
                 } else if ch == b'/' && !*in_class {
@@ -234,13 +276,19 @@ impl Lexer {
                     self.start_tail(len, skip.strings);
                     return Step::Again;
                 }
+                if self.heredoc.is_some_and(|h| h.interpolating) && self.interpolation_at(bytes, lang, i) {
+                    return self.open_interpolation(Mode::Heredoc, skip);
+                }
                 hide(skip.strings)
             }
-            Mode::Percent { open, close, depth, escaped } => {
+            Mode::Percent { open, close, depth, escaped, interpolating } => {
                 if *escaped {
                     *escaped = false;
                 } else if ch == b'\\' {
                     *escaped = true;
+                } else if *interpolating && interpolation {
+                    let resume = self.mode;
+                    return self.open_interpolation(resume, skip);
                 } else if ch == *close {
                     if *depth == 0 {
                         self.mode = Mode::Code;
@@ -252,8 +300,101 @@ impl Lexer {
                 }
                 hide(skip.strings)
             }
+            Mode::JsxTag { depth, closing, quote } => {
+                let (depth, closing, quote) = (*depth, *closing, *quote);
+                self.step_jsx_tag(bytes, skip, i, depth, closing, quote)
+            }
+            Mode::JsxText { depth } => {
+                let depth = *depth;
+                // `plain_run` stops only at `<` and `{`.
+                if ch == b'{' {
+                    if self.interpolations.len() < MAX_INTERPOLATION_DEPTH {
+                        self.interpolations.push(Interpolation { resume: Mode::JsxText { depth }, braces: 0 });
+                        self.mode = Mode::Code;
+                        return Step::Again;
+                    }
+                } else if bytes.get(i + 1) == Some(&b'/') {
+                    self.mode = Mode::JsxTag { depth, closing: true, quote: 0 };
+                } else if bytes.get(i + 1).is_some_and(|&b| b == b'>' || jsx_name_start(b)) {
+                    self.mode = Mode::JsxTag { depth, closing: false, quote: 0 };
+                }
+                Step::Code
+            }
             Mode::Code => self.step_code(text, lang, skip, i, slash),
         }
+    }
+
+    /// A byte inside a JSX tag.
+    fn step_jsx_tag(&mut self, bytes: &[u8], skip: Skip, i: usize, depth: u16, closing: bool, quote: u8) -> Step {
+        let ch = bytes[i];
+        let next = bytes.get(i + 1).copied();
+        match quote {
+            0 => {}
+            b'/' if ch == b'\n' => {
+                self.mode = Mode::JsxTag { depth, closing, quote: 0 };
+                return Step::Again;
+            }
+            b'/' => return hide(skip.comments),
+            b'*' if ch == b'*' && next == Some(b'/') => {
+                self.mode = Mode::JsxTag { depth, closing, quote: 0 };
+                self.start_tail(2, skip.comments);
+                return Step::Again;
+            }
+            b'*' => return hide(skip.comments),
+            _ => {
+                // Attribute strings have no escapes.
+                if ch == quote {
+                    self.mode = Mode::JsxTag { depth, closing, quote: 0 };
+                }
+                return hide(skip.strings);
+            }
+        }
+        match ch {
+            b'/' if matches!(next, Some(b'/' | b'*')) => {
+                self.mode = Mode::JsxTag { depth, closing, quote: next.unwrap_or(0) };
+                self.start_tail(2, skip.comments);
+                Step::Again
+            }
+            b'"' | b'\'' if !closing => {
+                self.mode = Mode::JsxTag { depth, closing, quote: ch };
+                hide(skip.strings)
+            }
+            b'{' if !closing && self.interpolations.len() < MAX_INTERPOLATION_DEPTH => {
+                self.interpolations.push(Interpolation { resume: self.mode, braces: 0 });
+                self.mode = Mode::Code;
+                Step::Again
+            }
+            b'>' => {
+                let depth = if closing {
+                    depth.saturating_sub(1)
+                } else if bytes[i - 1] == b'/' {
+                    depth
+                } else {
+                    (depth + 1).min(MAX_JSX_DEPTH)
+                };
+                self.mode = if depth == 0 { Mode::Code } else { Mode::JsxText { depth } };
+                Step::Code
+            }
+            // Not a tag after all (a comparison or generic that looked like
+            // one): back to code.
+            b'(' | b')' | b'[' | b']' | b'}' | b';' | b',' | b'<' | b'"' | b'\'' | b'{' => {
+                self.mode = Mode::Code;
+                Step::Again
+            }
+            _ => Step::Code,
+        }
+    }
+
+    /// `#{` / `${` at `i` opens an interpolation (below the depth cap).
+    fn interpolation_at(&self, bytes: &[u8], lang: &Lang, i: usize) -> bool {
+        self.interpolations.len() < MAX_INTERPOLATION_DEPTH && lang.interpolation.is_some_and(|(_, sigil)| bytes[i] == sigil && bytes.get(i + 1) == Some(&b'{'))
+    }
+
+    /// Enter the code of an interpolation at its sigil, which stays literal.
+    fn open_interpolation(&mut self, resume: Mode, skip: Skip) -> Step {
+        self.interpolations.push(Interpolation { resume, braces: 0 });
+        self.mode = Mode::Code;
+        hide(skip.strings)
     }
 
     fn step_quote(&mut self, bytes: &[u8], lang: &Lang, skip: Skip, i: usize, mut q: Quote) -> Step {
@@ -263,12 +404,10 @@ impl Lexer {
             q.escaped = ch == b'\r' && bytes.get(i + 1) == Some(&b'\n');
         } else if ch == b'\\' && !q.raw {
             q.escaped = true;
-        } else if self.interpolations.len() < MAX_INTERPOLATION_DEPTH && lang.interpolation.is_some_and(|(delimiter, sigil)| delimiter == q.delimiter && ch == sigil && bytes.get(i + 1) == Some(&b'{')) {
+        } else if lang.interpolation.is_some_and(|(delimiter, _)| delimiter == q.delimiter) && self.interpolation_at(bytes, lang, i) {
             // `${` / `#{`: the sigil stays string, the braces and what is
             // between them are code.
-            self.interpolations.push(Interpolation { string: q, braces: 0 });
-            self.mode = Mode::Code;
-            return hide(skip.strings);
+            return self.open_interpolation(Mode::Quote(q), skip);
         } else if ch == q.delimiter && (!q.triple || starts_with_three(bytes, i, ch)) {
             self.mode = Mode::Code;
             if q.triple {
@@ -290,7 +429,8 @@ impl Lexer {
     fn step_code(&mut self, text: &str, lang: &Lang, skip: Skip, i: usize, slash: &mut SlashScan) -> Step {
         let bytes = text.as_bytes();
         let ch = bytes[i];
-        if ch == b'\n' && self.heredoc.is_some() {
+        // (Not in a `#{..}` of the heredoc body itself.)
+        if ch == b'\n' && self.heredoc.is_some() && !matches!(self.interpolations.last(), Some(Interpolation { resume: Mode::Heredoc, .. })) {
             self.mode = Mode::Heredoc;
             return Step::Code;
         }
@@ -300,9 +440,8 @@ impl Lexer {
                 b'}' => {
                     top.braces = top.braces.saturating_sub(1);
                     if top.braces == 0 {
-                        let string = top.string;
+                        self.mode = top.resume;
                         self.interpolations.pop();
-                        self.mode = Mode::Quote(string);
                     }
                 }
                 _ => {}
@@ -344,9 +483,16 @@ impl Lexer {
                     Step::Code
                 }
             }
-            b'/' if lang.has(REGEX_LITERALS) && regex_can_start(bytes, i, lang.has(RUBY_LITERALS), slash) => {
-                self.mode = Mode::Regex { escaped: false, in_class: false };
-                hide(skip.strings)
+            b'/' if lang.has(REGEX_LITERALS) => match regex_can_start(bytes, i, lang.has(RUBY_LITERALS), slash) {
+                Some(multiline) => {
+                    self.mode = Mode::Regex { escaped: false, in_class: false, multiline };
+                    hide(skip.strings)
+                }
+                None => Step::Code,
+            },
+            b'<' if lang.has(JSX) && jsx_can_start(bytes, i) => {
+                self.mode = Mode::JsxTag { depth: 0, closing: false, quote: 0 };
+                Step::Code
             }
             b'<' if lang.has(HEREDOCS) && self.heredoc.is_none() => {
                 // The opener line stays code; the body starts at its break.
@@ -357,7 +503,8 @@ impl Lexer {
                 Some((open, close)) => {
                     // `%(` or `%w(`; `%|..|` closes before it could nest.
                     let len = if bytes[i + 1] == open { 2 } else { 3 };
-                    self.mode = Mode::Percent { open, close, depth: 0, escaped: false };
+                    let interpolating = len == 2 || matches!(bytes[i + 1], b'W' | b'I' | b'Q' | b'r');
+                    self.mode = Mode::Percent { open, close, depth: 0, escaped: false, interpolating };
                     self.start_tail(len, skip.strings);
                     Step::Again
                 }

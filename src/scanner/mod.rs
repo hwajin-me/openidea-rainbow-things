@@ -58,6 +58,9 @@ pub(crate) const REGEX_LITERALS: u16 = 128;
 pub(crate) const RUBY_LITERALS: u16 = 256;
 /// `<<~ID` / `<<-ID` / `<<'ID'` here-documents (Ruby, shells).
 pub(crate) const HEREDOCS: u16 = 512;
+/// JSX elements, whose text has no string or comment syntax (JavaScript,
+/// JSX, TSX; not `.ts`).
+pub(crate) const JSX: u16 = 1024;
 
 impl Lang {
     /// Default comment and quote rules for C-like source.
@@ -99,7 +102,12 @@ impl Lang {
                 interpolation: Some((b'"', b'#')),
                 ..hash
             },
-            "js" | "jsx" | "mjs" | "cjs" | "ts" | "tsx" | "mts" | "cts" => Lang {
+            "js" | "jsx" | "mjs" | "cjs" | "tsx" => Lang {
+                features: REGEX_LITERALS | JSX,
+                interpolation: Some((b'`', b'$')),
+                ..Self::C_LIKE
+            },
+            "ts" | "mts" | "cts" => Lang {
                 features: REGEX_LITERALS,
                 interpolation: Some((b'`', b'$')),
                 ..Self::C_LIKE

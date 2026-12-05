@@ -262,3 +262,83 @@ fn review_lexer_regressions() {
     assert!(code("a.js", "x = a_of / 2 / 3; f(5)\n", "2 /"), "a_of is not a keyword");
     assert!(!code("a.sh", "cat <<EOF\nf(7)\nEOF\n", "f(7)"), "real heredoc still hidden");
 }
+
+/// Whether the first byte of `needle` in `src` is code.
+fn code_at(path: &str, src: &str, needle: &str) -> bool {
+    let s = scanner::scan(src, &Lang::for_path(path), Skip::default());
+    s.code.get(src.find(needle).unwrap_or_else(|| panic!("{needle:?} not in {src:?}")))
+}
+
+#[test]
+fn ruby_interpolation_in_heredocs_regexes_and_percent_literals() {
+    let heredoc = "sql = <<~SQL\n  AND (#{f(1)}) x\n  #{g(\n 2)} (y\n  SQL\nh(3)\n";
+    assert!(code_at("a.rb", heredoc, "f(1)") && code_at("a.rb", heredoc, "g(") && code_at("a.rb", heredoc, " 2)"));
+    assert!(!code_at("a.rb", heredoc, "AND (") && !code_at("a.rb", heredoc, ") x") && !code_at("a.rb", heredoc, "(y"));
+    assert!(code_at("a.rb", heredoc, "h(3)"));
+    // Single-quoted heredocs do not interpolate.
+    let raw = "s = <<~'EOS'\n  #{f(1)}\n  EOS\ng(2)\n";
+    assert!(!code_at("a.rb", raw, "f(1)") && code_at("a.rb", raw, "g(2)"));
+    let regex = "r = /a(#{f(1)})b[^\\d#{g(2)}\\-]/i; h(3)\n";
+    assert!(code_at("a.rb", regex, "f(1)") && code_at("a.rb", regex, "g(2)") && code_at("a.rb", regex, "h(3)"));
+    assert!(!code_at("a.rb", regex, "a(") && !code_at("a.rb", regex, ")b"));
+    for (src, embedded) in [
+        ("w = %W[a #{f(1)} (]; z(0)\n", true),
+        ("w = %r{x#{f(1)}}; z(0)\n", true),
+        ("w = %(x #{f(1)} [); z(0)\n", true),
+        ("w = %Q<#{f(1)} [>; z(0)\n", true),
+        ("w = %w[#{f(1)} (]; z(0)\n", false),
+        ("w = %q(#{f(1)}); z(0)\n", false),
+    ] {
+        assert_eq!(code_at("a.rb", src, "f(1)"), embedded, "{src}");
+        assert!(code_at("a.rb", src, "z(0)"), "{src}");
+    }
+    // A regex opened at the end of its line spans lines (`/x`); a division
+    // at the end of a line does not open one.
+    let multi = "X = /\n  (a|b\n  [/]\n/x.freeze\nf(1)\n";
+    assert!(!code_at("a.rb", multi, "(a") && code_at("a.rb", multi, "f(1)"));
+    assert!(code_at("a.rb", "y = a /\n  b; f(1)\n", "f(1)"));
+    assert!(code_at("a.rb", "y = (a /\n  b)\nf(1) / 2\n", "f(1)"));
+}
+
+#[test]
+fn jsx_text_quotes_are_not_strings() {
+    let text = "const a = <p>user's \"{name}\" it's (x)</p>;\nconst s = '(';\nf(1);\n";
+    assert!(code_at("a.tsx", text, "name") && code_at("a.tsx", text, "(x)") && !code_at("a.tsx", text, "(';") && code_at("a.tsx", text, "f(1)"));
+    assert_eq!(chars("a.tsx", text), "{}()()");
+    // Nested elements, braces with nested JSX, fragments, self-closing tags.
+    let nested = "return (\n  <ul className=\"a(\" data-x='[' {...p}>\n    {xs.map((x) => <li key={x}>don't {x}<br/></li>)}\n    <>it's</>\n  </ul>\n);\nconst t = \"(\";\ng(2);\n";
+    assert!(all_paired("a.jsx", nested));
+    assert!(!code_at("a.jsx", nested, "a(\"") && !code_at("a.jsx", nested, "[' ") && code_at("a.jsx", nested, "don't") && !code_at("a.jsx", nested, "(\";"));
+    assert!(code_at("a.jsx", nested, "g(2)"));
+    // `//` in text is text; comments between attributes are comments.
+    let slashes = "const l = <a href=\"x\">https://x.y (z)</a>;\nconst m = <A\n  // it's (\n  /* ( */ b={1}\n/>;\nh(3);\n";
+    assert!(code_at("a.tsx", slashes, "(z)") && !code_at("a.tsx", slashes, "it's") && !code_at("a.tsx", slashes, "( */") && code_at("a.tsx", slashes, "h(3)"));
+    let js = "x = cond && <b>it's</b>; y = '(';\nf(1);\n";
+    assert!(code_at("a.js", js, "f(1)") && !code_at("a.js", js, "(';"));
+}
+
+#[test]
+fn jsx_detection_leaves_generics_and_comparisons_alone() {
+    // Each line ends with a string holding `(`: it must stay hidden.
+    for src in [
+        "const f = <T,>(x: T) => x; s = \"(\";\n",
+        "const g = <T extends U>(x: T) => x; s = \"(\";\n",
+        "const h = async <T,>(x: T) => x; s = \"(\";\n",
+        "foo<Bar>(1); s = \"(\";\n",
+        "if (a < b && c > d) { s = \"(\"; }\n",
+        "for (let i = 0; i<n; i++) { s = \"(\"; }\n",
+        "x = y <z ? 1 : 2; s = \"(\";\n",
+        "x = 1 << 2; y = a <= b; s = \"(\";\n",
+        "let m: Map<string, Array<number>> = new Map(); s = \"(\";\n",
+        "const k = (a: number): Promise<void> => f(a); s = \"(\";\n",
+        "type F = <T>(x: T) => T; s = \"(\";\n",
+        "let id: <T>(x: T) => T = f; s = \"(\";\n",
+    ] {
+        for path in ["a.tsx", "a.ts", "a.js"] {
+            assert!(!code_at(path, src, "(\";"), "{path}: {src}");
+        }
+    }
+    // No JSX in plain TypeScript: `<T>x` is a type assertion.
+    assert!(!Lang::for_path("a.ts").has(scanner::JSX) && Lang::for_path("a.tsx").has(scanner::JSX));
+    assert!(!code_at("a.ts", "const v = <Foo>bar; s = \"(\";\n", "(\";"));
+}
