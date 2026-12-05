@@ -68,10 +68,10 @@ fn selected_indents_follow_the_caret() {
     assert!(styled(&mock, &path).is_empty(), "no indent tint before the caret arrives");
     caret(&mock, &mut plugin, &path, 2, 9);
     let guides: Vec<(u32, u32, u32)> = all_styled(&mock, &path).iter()
-        .filter(|d| d.range.end.character == d.range.start.character + 1)
+        .filter(|d| d.range.end.character == d.range.start.character + 4)
         .map(|d| (d.range.start.line, d.range.start.character, d.range.end.character)).collect();
     // One guide at the `if` block's column, only inside it.
-    assert!(guides.contains(&(2, 4, 5)), "{guides:?}");
+    assert!(guides.contains(&(2, 4, 8)), "{guides:?}");
     assert!(guides.iter().all(|g| g.0 == 2), "{guides:?}");
 }
 
@@ -82,7 +82,9 @@ fn related_indents_guide_every_enclosing_block() {
     let path = open(&mock, &mut plugin, "a.rs", "fn a() {\n    if x {\n        y();\n    }\n}");
     caret(&mock, &mut plugin, &path, 2, 9);
     let lines: Vec<(u32, u32)> = all_styled(&mock, &path).iter()
-        .filter(|d| d.range.end.character == d.range.start.character + 1)
+        .filter(|d| d.range.end.character == d.range.start.character + 4)
         .map(|d| (d.range.start.line, d.range.start.character)).collect();
     assert!(lines.contains(&(1, 0)) && lines.contains(&(2, 0)) && lines.contains(&(3, 0)), "outer guide too: {lines:?}");
 }
+
+

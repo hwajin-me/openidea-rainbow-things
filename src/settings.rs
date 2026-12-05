@@ -320,7 +320,7 @@ impl Settings {
             indents: s_bool("indents", true),
             indent_selected: s_str("indentsReach", "selected") != "all",
             indent_related: s_str("indentsReach", "selected") == "related",
-            indent_guide_opacity: s_num("indentGuideOpacity", 55.0, 1.0, 100.0) as u32,
+            indent_guide_opacity: s_num("indentGuideOpacity", 14.0, 1.0, 100.0) as u32,
             indent_palette: pick("indentsPalette"),
             indent_width: s_num("indentWidth", 4.0, 1.0, 16.0) as u32,
             indent_auto: s_bool("indentWidthAuto", true),

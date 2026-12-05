@@ -508,7 +508,9 @@ impl RainbowThings {
         items.extend(scope_fill);
         if let Some((o, b, close)) = scope {
             let color = settings.bracket_color(b);
-            if settings.scope_border {
+            // Indent fills already show the caret's blocks: a border bar on top
+            // would paint one darker cell at their left.
+            if settings.scope_border && !(settings.indents && settings.indent_selected) {
                 Self::border_items(state, b.range, close.range, &color, settings.scope_border_strength, true, lines, &mut items);
                 if settings.scope_border_outer > 0 {
                     // The enclosing scopes' lines, fainter, nearest first.
@@ -620,9 +622,12 @@ impl RainbowThings {
                     let color = with_alpha(&settings.bracket_color(open), settings.indent_guide_opacity);
                     for l in top + 1..bottom.min(top + 2000) {
                         // Only through indentation: never over code.
-                        if state.line_info(l).is_some_and(|i| i.0 > col || (i.1 && i.2 > col)) {
-                            let p = openidea_plugin::Position::new(l, col);
-                            items.push(deco(Range::new(p, openidea_plugin::Position::new(l, col + 1)), None, Some(color.clone())));
+                        // The whole indentation level, never one cell of it:
+                        // the host paints cells, not thin lines.
+                        let from = state.indents.partition_point(|b| b.range.start.line < l);
+                        if let Some(b) = state.indents[from..].iter().take_while(|b| b.range.start.line == l)
+                            .find(|b| b.range.start.character == col && !b.partial) {
+                            items.push(deco(b.range, None, Some(color.clone())));
                         }
                     }
                     // One-line pairs have no guide: the selected one is the

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.12.29
+
+- `selected`/`related` indents fill the whole indentation level of each block (the host paints cells, not thin lines, so a one-cell guide looked like a half-painted indent); `indentGuideOpacity` default 14.
+- No scope border bar on top of those fills (it made a darker cell at the left of each level).
+
 ## 0.12.28
 
 - Indents follow the caret by default, like Rainbow Brackets' indent guides: new `indentsReach` = `selected` (one thin guide in the bracket's color down the caret's block, default) | `related` (guides for every enclosing block) | `all` (the former tint on every line); `indentGuideOpacity` (55).

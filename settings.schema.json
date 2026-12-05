@@ -594,7 +594,7 @@
     "indentsReach": {
       "type": "string",
       "title": "Indents shown",
-      "description": "Like Rainbow Brackets' indent guides. 'selected': one thin guide in the bracket's color down the caret's block; 'related': guides for every block around the caret; 'all': tint every indentation level everywhere.",
+      "description": "Like Rainbow Brackets' indent guides. 'selected': the caret's block indentation in its bracket's color; 'related': every block around the caret; 'all': tint every indentation level everywhere.",
       "default": "selected",
       "enum": ["selected", "related", "all"],
       "group": "4. Indents"
@@ -602,8 +602,8 @@
     "indentGuideOpacity": {
       "type": "number",
       "title": "Indent guide opacity",
-      "description": "Opacity (%) of the 'selected'/'related' indent guides.",
-      "default": 55,
+      "description": "Opacity (%) of the 'selected'/'related' indent tints.",
+      "default": 14,
       "minimum": 1,
       "maximum": 100,
       "group": "4. Indents"
