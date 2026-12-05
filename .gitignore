@@ -7,3 +7,4 @@ dist/
 bench-data/
 .idea/
 .openidea/
+.serena/

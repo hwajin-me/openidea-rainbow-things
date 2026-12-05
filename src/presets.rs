@@ -3,8 +3,11 @@
 //! A preset only fills in settings the user left at their default, so any
 //! value changed by hand still wins over the preset.
 
-/// (preset name, description, [(setting key, value)]).
-pub const PRESETS: &[(&str, &str, &[(&str, &str)])] = &[
+/// A named preset, description and its setting overrides.
+type Preset = (&'static str, &'static str, &'static [(&'static str, &'static str)]);
+
+/// Built-in preset names, descriptions and setting overrides.
+pub(crate) const PRESETS: &[Preset] = &[
     ("none", "Plain defaults.", &[]),
     (
         "comfort",
@@ -87,12 +90,13 @@ pub const PRESETS: &[(&str, &str, &[(&str, &str)])] = &[
     ),
 ];
 
+/// Iterate over the built-in preset names.
 #[cfg(test)]
-pub fn names() -> impl Iterator<Item = &'static str> {
+pub(crate) fn names() -> impl Iterator<Item = &'static str> {
     PRESETS.iter().map(|p| p.0)
 }
 
 /// The preset's value for `key`, if it sets one.
-pub fn value(preset: &str, key: &str) -> Option<&'static str> {
+pub(crate) fn value(preset: &str, key: &str) -> Option<&'static str> {
     PRESETS.iter().find(|p| p.0 == preset)?.2.iter().find(|(k, _)| *k == key).map(|(_, v)| *v)
 }

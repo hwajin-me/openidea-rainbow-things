@@ -2,7 +2,7 @@
 //! per language.
 
 /// The sample for a preview language, as (file extension, text).
-pub fn sample(lang: &str) -> (&'static str, &'static str) {
+pub(crate) fn sample(lang: &str) -> (&'static str, &'static str) {
     match lang {
         "kotlin" => ("kt", KOTLIN),
         "java" => ("java", JAVA),

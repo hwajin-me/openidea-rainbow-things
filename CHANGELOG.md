@@ -4,6 +4,9 @@
 - Doc-comment parameters (`@param x`, `@param {T} x`, PHPDoc `Type $x`, KDoc `[x]`) take their variable's color.
 - Variable colors keep away from the theme's keyword, function, string and number hues (`variablesAvoidColors`, `variablesAvoidHue`).
 - Function names (calls and `fun`/`fn`/`def`/`function`/`func` declarations) are left to the editor by default.
+- Doc-comment parameters get a stronger tint (`variablesDocTint`, 45%), since the comment color hides text colors.
+- Fixes: `x !== y` / `x != y` no longer read as a macro `x!`; `php` in `<?php` is not a variable.
+- Refactor: no source file over ~420 lines (`scanner/`, `tests/`, `commands.rs`, `state.rs`); zero clippy warnings.
 - New ignored bench `bench_indents_and_variables`.
 
 ## 0.12.2

@@ -119,16 +119,15 @@ pub(crate) fn color_words(
                     let best = (0..k).map(|d| (p + d) % k).filter(|&c| !used[c]).max_by(|a, b| {
                         // Prefer the bigger gap; on near-ties keep the earlier (preferred) one.
                         let (ga, gb) = (gap(*a), gap(*b));
-                        if (ga - gb).abs() < 1.0 { std::cmp::Ordering::Greater } else { ga.partial_cmp(&gb).unwrap() }
+                        if (ga - gb).abs() < 1.0 { std::cmp::Ordering::Greater } else { ga.partial_cmp(&gb).unwrap_or(std::cmp::Ordering::Equal) }
                     });
                     if let Some(c) = best {
                         choice[id] = c;
                     }
                 }
-                if near.is_empty() || used[choice[id]] {
-                    if let Some(c) = (0..k).map(|d| (p + d) % k).find(|&c| !used[c]) {
-                        choice[id] = c;
-                    }
+                if (near.is_empty() || used[choice[id]])
+                    && let Some(c) = (0..k).map(|d| (p + d) % k).find(|&c| !used[c]) {
+                    choice[id] = c;
                 }
             }
             done[id] = true;
@@ -161,6 +160,6 @@ const KEYWORDS: &[&str] = &[
     "where", "while", "with", "yield", "instanceof", "readonly", "sealed", "data", "inline", "internal",
     "open", "lateinit", "companion", "goto", "volatile", "transient", "synchronized", "native",
     "boolean", "int", "long", "short", "byte", "char", "float", "double", "string", "bool", "u8", "u16",
-    "u32", "u64", "u128", "usize", "i8", "i16", "i32", "i64", "i128", "isize", "f32", "f64", "str",
+    "u32", "u64", "u128", "usize", "i8", "i16", "i32", "i64", "i128", "isize", "f32", "f64", "str", "php",
 ];
 

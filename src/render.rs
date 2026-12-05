@@ -67,7 +67,7 @@ impl RainbowThings {
         forced: bool,
         window: Option<(u32, u32)>,
     ) -> Vec<StyledDecoration> {
-        let inside = |r: &Range| window.map_or(true, |(lo, hi)| r.end.line >= lo && r.start.line <= hi);
+        let inside = |r: &Range| window.is_none_or(|(lo, hi)| r.end.line >= lo && r.start.line <= hi);
         let mut items = Vec::new();
         if settings.brackets {
             let from = window.map_or(0, |(lo, _)| state.brackets.partition_point(|b| b.range.start.line < lo));
@@ -133,6 +133,7 @@ impl RainbowThings {
         Some(deco(range, Some(color.to_string()), Some(with_alpha(color, opacity))))
     }
 
+    /// Build the styled decoration for one indent block.
     pub(crate) fn indent_item(settings: &Settings, b: &scanner::IndentBlock) -> StyledDecoration {
         let bg = match (&settings.indent_error, b.partial) {
             (Some(err), true) => with_alpha(err, settings.indent_opacity.max(40)),
@@ -149,7 +150,6 @@ impl RainbowThings {
     /// the scope's column on every inner line, and both bracket lines are
     /// underlined (decorations have no box style).
     fn border_items(
-        _settings: &Settings,
         state: &FileState,
         open: &scanner::Bracket,
         close: &scanner::Bracket,
@@ -190,49 +190,49 @@ impl RainbowThings {
         if !settings.brackets {
             return items;
         }
-        if settings.scope {
-            if let Some(o) = state.scope {
-                let b = &state.brackets[o];
-                if let Some(p) = b.partner {
-                    let color = settings.bracket_color(b);
-                    let close = &state.brackets[p];
-                    let range = Range { start: b.range.end, end: close.range.start };
-                    if settings.scope_fill && range.start != range.end {
-                        items.push(deco(range, None, Some(with_alpha(&color, settings.scope_opacity))));
-                    }
-                    if settings.scope_border {
-                        Self::border_items(settings, state, b, close, &color, settings.scope_border_strength, true, &mut items);
-                        if settings.scope_border_outer > 0 {
-                            // The enclosing scopes' lines, fainter, nearest first.
-                            let mut outer: Vec<usize> = (0..o)
-                                .rev()
-                                .take(20_000)
-                                .filter(|&i| {
-                                    let ob = &state.brackets[i];
-                                    ob.depth < b.depth && ob.partner.is_some_and(|q| q > p)
-                                })
-                                .collect();
-                            outer.sort_by_key(|&i| std::cmp::Reverse(state.brackets[i].depth));
-                            for i in outer.into_iter().take(4) {
+        if settings.scope
+            && let Some(o) = state.scope {
+            let b = &state.brackets[o];
+            if let Some(p) = b.partner {
+                let color = settings.bracket_color(b);
+                let close = &state.brackets[p];
+                let range = Range { start: b.range.end, end: close.range.start };
+                if settings.scope_fill && range.start != range.end {
+                    items.push(deco(range, None, Some(with_alpha(&color, settings.scope_opacity))));
+                }
+                if settings.scope_border {
+                    Self::border_items(state, b, close, &color, settings.scope_border_strength, true, &mut items);
+                    if settings.scope_border_outer > 0 {
+                        // The enclosing scopes' lines, fainter, nearest first.
+                        let mut outer: Vec<usize> = (0..o)
+                            .rev()
+                            .take(20_000)
+                            .filter(|&i| {
                                 let ob = &state.brackets[i];
-                                let oc = &state.brackets[ob.partner.unwrap()];
-                                let c = settings.bracket_color(ob);
-                                Self::border_items(settings, state, ob, oc, &c, settings.scope_border_outer, false, &mut items);
-                            }
+                                ob.depth < b.depth && ob.partner.is_some_and(|q| q > p)
+                            })
+                            .collect();
+                        outer.sort_by_key(|&i| std::cmp::Reverse(state.brackets[i].depth));
+                        for i in outer.into_iter().take(4) {
+                            let ob = &state.brackets[i];
+                            let Some(partner) = ob.partner else { continue };
+                            let oc = &state.brackets[partner];
+                            let c = settings.bracket_color(ob);
+                            Self::border_items(state, ob, oc, &c, settings.scope_border_outer, false, &mut items);
                         }
                     }
-                    if settings.scope_restrain {
-                        // Dim everything outside the scope, like Rainbow Brackets' restrain.
-                        let fg = with_alpha(&settings.scope_restrain_color, settings.scope_restrain_strength);
-                        let last = state.line_count().saturating_sub(1);
-                        let end = openidea_plugin::Position::new(last, state.line_info(last).map_or(0, |l| l.2));
-                        let zero = openidea_plugin::Position::new(0, 0);
-                        for r in [Range { start: zero, end: b.range.start }, Range { start: close.range.end, end }] {
-                            if r.start != r.end {
-                                let mut item = deco(r, Some(fg.clone()), None);
-                                item.style = "muted".into();
-                                items.push(item);
-                            }
+                }
+                if settings.scope_restrain {
+                    // Dim everything outside the scope, like Rainbow Brackets' restrain.
+                    let fg = with_alpha(&settings.scope_restrain_color, settings.scope_restrain_strength);
+                    let last = state.line_count().saturating_sub(1);
+                    let end = openidea_plugin::Position::new(last, state.line_info(last).map_or(0, |l| l.2));
+                    let zero = openidea_plugin::Position::new(0, 0);
+                    for r in [Range { start: zero, end: b.range.start }, Range { start: close.range.end, end }] {
+                        if r.start != r.end {
+                            let mut item = deco(r, Some(fg.clone()), None);
+                            item.style = "muted".into();
+                            items.push(item);
                         }
                     }
                 }

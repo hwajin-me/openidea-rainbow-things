@@ -13,60 +13,102 @@ pub(crate) const AVOID_DEFAULT: &str = "#cf8e6d, #56a8f5, #6aab73, #2aacb8";
 /// Default palette: the Rainbow Brackets (JetBrains) colors.
 pub(crate) const DEFAULT_PALETTE: &str = "jetbrains";
 
+/// Resolved feature settings and palettes for a scan.
 #[derive(Clone, Debug)]
 pub(crate) struct Settings {
     /// Hash of every value, so a rescan happens when one changes.
     pub(crate) fingerprint: u64,
     // General
+    /// Number of colors cycled across nesting depths.
     pub(crate) colors: usize,
+    /// Comment and string exclusions for lexical scanning.
     pub(crate) skip: Skip,
+    /// Maximum text length accepted by scanning.
     pub(crate) max_file_chars: usize,
+    /// Darkening percentage for light-theme colors.
     pub(crate) light_darken: u32,
     // Brackets
+    /// Whether bracket coloring is enabled.
     pub(crate) brackets: bool,
+    /// Resolved bracket depth palette.
     pub(crate) bracket_palette: Vec<String>,
+    /// Enabled bracket and lambda token kinds.
     pub(crate) kinds: Kinds,
+    /// Bracket background opacity percentage.
     pub(crate) bracket_bg_opacity: u32,
+    /// Whether enclosing-scope decoration is enabled.
     pub(crate) scope: bool,
+    /// Draw indent guides as single-column lines.
     pub(crate) indent_line: bool,
+    /// Whether markup tag coloring is enabled.
     pub(crate) tags: bool,
+    /// Markup tag background opacity percentage.
     pub(crate) tag_bg_opacity: u32,
+    /// File extensions eligible for tag scanning.
     pub(crate) tag_extensions: Vec<String>,
+    /// File extensions excluded from coloring.
     pub(crate) disabled_ext: Vec<String>,
+    /// Scope fill opacity percentage.
     pub(crate) scope_opacity: u32,
     /// highlight / border / restrain / highlight+border.
     pub(crate) scope_fill: bool,
+    /// Whether to draw the enclosing-scope border.
     pub(crate) scope_border: bool,
+    /// Whether to dim text outside the enclosing scope.
     pub(crate) scope_restrain: bool,
+    /// Scope border opacity percentage.
     pub(crate) scope_border_strength: u32,
+    /// Outside-scope dimming strength.
     pub(crate) scope_restrain_strength: u32,
+    /// Color used to dim text outside the scope.
     pub(crate) scope_restrain_color: String,
+    /// Exclude identifiers recognized as type names.
     pub(crate) var_skip_types: bool,
+    /// Use distinct identifier colors.
     pub(crate) var_distinct: bool,
+    /// Fallback bracket background opacity percentage.
     pub(crate) fallback_opacity: u32,
     /// Extensions whose brackets the editor colors itself (overriding text
     /// colors), so they get the fallback background too.
     pub(crate) bg_extensions: Vec<String>,
+    /// Optional error color for unmatched brackets.
     pub(crate) unmatched: Option<String>,
     // Caret match
+    /// Whether to highlight the bracket pair at the caret.
     pub(crate) match_caret: bool,
+    /// Invert caret-pair text and background colors.
     pub(crate) match_inverse: bool,
+    /// Optional caret-pair foreground override.
     pub(crate) match_text: Option<String>,
+    /// Caret-pair tint opacity percentage.
     pub(crate) match_tint: u32,
     // Indents
+    /// Whether indent decorations are enabled.
     pub(crate) indents: bool,
+    /// Resolved indent depth palette.
     pub(crate) indent_palette: Vec<String>,
+    /// Configured number of spaces per indent level.
     pub(crate) indent_width: u32,
+    /// Infer indent width from file contents.
     pub(crate) indent_auto: bool,
+    /// Indent background opacity percentage.
     pub(crate) indent_opacity: u32,
+    /// Optional color for partial indent blocks.
     pub(crate) indent_error: Option<String>,
     // Variables
+    /// Whether identifier coloring is enabled.
     pub(crate) variables: bool,
+    /// Resolved identifier color palette.
     pub(crate) var_palette: Vec<String>,
+    /// Number of identifier colors to use.
     pub(crate) var_colors: usize,
+    /// Minimum identifier length eligible for coloring.
     pub(crate) var_min_len: usize,
+    /// Exclude language keywords from identifier coloring.
     pub(crate) var_skip_keywords: bool,
+    /// Exclude capitalized identifiers.
     pub(crate) var_skip_capitalized: bool,
+    /// Exclude function and macro call names.
     pub(crate) var_skip_calls: bool,
     /// Color parameter names in doc comments (`@param x`, `$x`, `[x]`).
     pub(crate) var_docs: bool,
@@ -76,11 +118,13 @@ pub(crate) struct Settings {
     pub(crate) var_avoid: Vec<String>,
     /// Minimum hue distance in degrees from `var_avoid`.
     pub(crate) var_avoid_hue: f32,
+    /// Draw identifier backgrounds instead of syntax colors.
     pub(crate) var_background: bool,
     /// Per-kind palettes (Rainbow Brackets' separate round/square/squiggly/angle colors).
     pub(crate) kind_palettes: [Option<Vec<String>>; 4],
     /// Leave depth-0 brackets uncolored.
     pub(crate) skip_first_level: bool,
+    /// Line prefixes excluded from indent scanning.
     pub(crate) indent_ignore: Vec<String>,
     /// Background opacity for brackets shown as tints (no text colors).
     pub(crate) forced_tint: u32,
@@ -136,6 +180,7 @@ fn s_color(key: &str, default: &str) -> Option<String> {
 }
 
 impl Settings {
+    /// Read host settings and apply preset defaults.
     pub(crate) fn load() -> Self {
         let preset = host::setting_string("preset").unwrap_or_else(|| "comfort".into());
         PRESET.with(|p| *p.borrow_mut() = preset.trim().to_string());
@@ -289,6 +334,7 @@ impl Settings {
         s
     }
 
+    /// Resolve the palette color for a bracket and its depth.
     pub(crate) fn bracket_color(&self, b: &Bracket) -> String {
         match (&self.unmatched, b.partner.is_none() && !b.outside) {
             (Some(c), true) => c.clone(),
@@ -333,6 +379,7 @@ impl Settings {
         k
     }
 
+    /// Whether this bracket is enabled at its nesting level.
     pub(crate) fn colored(&self, b: &Bracket) -> bool {
         if b.ch == scanner::NOT_A_BRACKET {
             return false;

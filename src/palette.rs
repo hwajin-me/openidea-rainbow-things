@@ -1,7 +1,7 @@
 //! Color palettes for rainbow decorations.
 
 /// Every built-in palette: (settings name, colors in depth order).
-pub const PALETTES: &[(&str, &[&str])] = &[
+pub(crate) const PALETTES: &[(&str, &[&str])] = &[
     // One Dark-like rainbow, readable on dark themes.
     ("classic", &["#e06c75", "#e5c07b", "#98c379", "#56b6c2", "#61afef", "#c678dd"]),
     // The Rainbow Brackets (JetBrains) default order: gold, orchid, sky blue.
@@ -40,19 +40,19 @@ pub const PALETTES: &[(&str, &[&str])] = &[
 ];
 
 /// Names of the built-in palettes, for documentation and tests.
-pub fn names() -> impl Iterator<Item = &'static str> {
+pub(crate) fn names() -> impl Iterator<Item = &'static str> {
     PALETTES.iter().map(|(n, _)| *n)
 }
 
 /// Whether `s` is `#rrggbb` or `#rrggbbaa`.
-pub fn is_hex(s: &str) -> bool {
+pub(crate) fn is_hex(s: &str) -> bool {
     let b = s.as_bytes();
     (b.len() == 7 || b.len() == 9) && b[0] == b'#' && b[1..].iter().all(u8::is_ascii_hexdigit)
 }
 
 /// Resolve a palette: `custom` reads the comma/space separated `custom`
 /// colors (invalid entries skipped); unknown names fall back to classic.
-pub fn resolve(name: &str, custom: &str) -> Vec<String> {
+pub(crate) fn resolve(name: &str, custom: &str) -> Vec<String> {
     if name == "custom" {
         let colors: Vec<String> = custom
             .split(|c: char| c == ',' || c.is_whitespace())
@@ -69,13 +69,13 @@ pub fn resolve(name: &str, custom: &str) -> Vec<String> {
 }
 
 /// The color for a nesting depth (0-based). Wraps around after `colors`.
-pub fn color_for_depth(palette: &[String], colors: usize, depth: usize) -> &str {
+pub(crate) fn color_for_depth(palette: &[String], colors: usize, depth: usize) -> &str {
     let n = colors.min(palette.len()).max(1);
     &palette[depth % n]
 }
 
 /// FNV-1a hash of a word.
-pub fn hash(word: &str) -> u64 {
+pub(crate) fn hash(word: &str) -> u64 {
     let mut h = 0xcbf29ce484222325u64;
     for b in word.as_bytes() {
         h ^= *b as u64;
@@ -86,32 +86,32 @@ pub fn hash(word: &str) -> u64 {
 
 /// A stable color for an identifier, so the same name keeps its hue everywhere.
 #[cfg(test)]
-pub fn color_for_word<'a>(palette: &'a [String], colors: usize, word: &str) -> &'a str {
+pub(crate) fn color_for_word<'a>(palette: &'a [String], colors: usize, word: &str) -> &'a str {
     let n = colors.min(palette.len()).max(1);
     &palette[(hash(word) % n as u64) as usize]
 }
 
 /// `#rrggbb` plus an opacity percentage as `#rrggbbaa`.
-pub fn with_alpha(color: &str, percent: u32) -> String {
+pub(crate) fn with_alpha(color: &str, percent: u32) -> String {
     let a = (percent.min(100) * 255 + 50) / 100;
     format!("{}{:02x}", &color[..7], a)
 }
 
 /// Parse `#rrggbb` into components.
-pub fn rgb(color: &str) -> (u8, u8, u8) {
+pub(crate) fn rgb(color: &str) -> (u8, u8, u8) {
     let p = |i: usize| u8::from_str_radix(&color[i..i + 2], 16).unwrap_or(0);
     (p(1), p(3), p(5))
 }
 
 /// Black or white, whichever reads better on `background`.
-pub fn contrast_text(background: &str) -> &'static str {
+pub(crate) fn contrast_text(background: &str) -> &'static str {
     let (r, g, b) = rgb(background);
     let lum = 0.299 * r as f32 + 0.587 * g as f32 + 0.114 * b as f32;
     if lum > 140.0 { "#1e1e1e" } else { "#ffffff" }
 }
 
 /// `#rrggbb` darkened by `percent` (for light editor themes).
-pub fn darken(color: &str, percent: u32) -> String {
+pub(crate) fn darken(color: &str, percent: u32) -> String {
     let (r, g, b) = rgb(color);
     let k = 100 - percent.min(100);
     let f = |c: u8| ((c as u32 * k + 50) / 100) as u8;
@@ -123,7 +123,7 @@ pub fn darken(color: &str, percent: u32) -> String {
 /// Colors made like Rainbow Brackets' color generator: a hue family
 /// (random, red, orange, yellow, green, blue, purple, pink, monochrome)
 /// and a luminosity (auto/bright/light/dark/random).
-pub fn generate(hue: &str, luminosity: &str, n: usize) -> Vec<String> {
+pub(crate) fn generate(hue: &str, luminosity: &str, n: usize) -> Vec<String> {
     let base = match hue {
         "red" => Some(0.0),
         "orange" => Some(30.0),
@@ -156,7 +156,7 @@ pub fn generate(hue: &str, luminosity: &str, n: usize) -> Vec<String> {
 }
 
 /// Hue in degrees of a `#rrggbb` color.
-pub fn hue(color: &str) -> f32 {
+pub(crate) fn hue(color: &str) -> f32 {
     let c = |i: usize| u8::from_str_radix(color.get(i..i + 2).unwrap_or("00"), 16).unwrap_or(0) as f32 / 255.0;
     let (r, g, b) = (c(1), c(3), c(5));
     let max = r.max(g).max(b);
@@ -169,7 +169,7 @@ pub fn hue(color: &str) -> f32 {
 }
 
 /// `color` with its hue turned by `deg`, saturation and lightness kept.
-pub fn shift_hue(color: &str, deg: f32) -> String {
+pub(crate) fn shift_hue(color: &str, deg: f32) -> String {
     let (r, g, b) = rgb(color);
     let (r, g, b) = (r as f32 / 255.0, g as f32 / 255.0, b as f32 / 255.0);
     let (max, min) = (r.max(g).max(b), r.min(g).min(b));
@@ -182,7 +182,7 @@ pub fn shift_hue(color: &str, deg: f32) -> String {
 /// `n` more colors in the palette's own tones: each level past the palette
 /// repeats an earlier color with its hue turned, so deep levels stay
 /// distinct without brighter or harsher colors.
-pub fn extend_from(palette: &[String], n: usize) -> Vec<String> {
+pub(crate) fn extend_from(palette: &[String], n: usize) -> Vec<String> {
     let len = palette.len().max(1);
     let step = 360.0 / len as f32;
     (0..n)
@@ -196,7 +196,7 @@ pub fn extend_from(palette: &[String], n: usize) -> Vec<String> {
 }
 
 /// HSL saturation (0..1) of a `#rrggbb` color.
-pub fn saturation(color: &str) -> f32 {
+pub(crate) fn saturation(color: &str) -> f32 {
     let (r, g, b) = rgb(color);
     let (r, g, b) = (r as f32 / 255.0, g as f32 / 255.0, b as f32 / 255.0);
     let (max, min) = (r.max(g).max(b), r.min(g).min(b));
@@ -204,7 +204,8 @@ pub fn saturation(color: &str) -> f32 {
     if max == min { 0.0 } else { (max - min) / (1.0 - (2.0 * l - 1.0).abs()) }
 }
 
-pub fn distinct(i: usize, saturation: f32, lightness: f32) -> String {
+/// Generate a distinct color at the given saturation and lightness.
+pub(crate) fn distinct(i: usize, saturation: f32, lightness: f32) -> String {
     hsl((i as f32 * 137.508) % 360.0, saturation, lightness)
 }
 
@@ -227,7 +228,7 @@ fn hsl(h: f32, saturation: f32, lightness: f32) -> String {
 
 /// Light-theme counterpart of a color: Rainbow Brackets' light scheme for its
 /// dark colors (same level), `None` for every other color.
-pub fn light_of(color: &str) -> Option<&'static str> {
+pub(crate) fn light_of(color: &str) -> Option<&'static str> {
     let find = |name: &str| PALETTES.iter().find(|(n, _)| *n == name).map(|(_, c)| *c);
     let dark = find("rainbow-brackets")?;
     let light = find("rainbow-brackets-light")?;

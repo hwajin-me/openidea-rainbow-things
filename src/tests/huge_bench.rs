@@ -1,0 +1,117 @@
+#[test]
+fn huge_files_match_a_full_scan_in_their_window() {
+    let (mock, mut plugin) = install_and_activate();
+    mock.set_setting("variables", "false");
+    // Nested blocks that span checkpoints, plus an unmatched `)` early on.
+    let mut text = String::from("x)\nfn outer() {\n");
+    while text.len() < HUGE_BYTES + 100_000 {
+        text.push_str("    if a { g(vec![(1)]) }\n");
+    }
+    text.push_str("}\n");
+    let path = open(&mock, &mut plugin, "huge.rs", &text);
+    let full = scanner::scan_brackets_in(&scanner::scan(&text, &Lang::for_path("a.rs"), Skip::default()), Kinds::default());
+    let full: HashMap<(u32, u32), &Bracket> = full.iter().map(|b| ((b.range.start.line, b.range.start.character), b)).collect();
+    let check = |plugin: &RainbowThings| {
+        let st = &plugin.files[&path];
+        assert!(st.huge.is_some());
+        assert!(!st.brackets.is_empty());
+        for b in &st.brackets {
+            let f = full[&(b.range.start.line, b.range.start.character)];
+            assert_eq!(f.depth, b.depth, "{:?}", b.range);
+            assert_eq!(f.partner.is_none(), b.partner.is_none() && !b.outside, "matched state of {:?}", b.range);
+        }
+    };
+    check(&plugin);
+    assert!(plugin.files[&path].brackets.iter().any(|b| b.partner.is_none() && !b.outside), "the stray ) stays unmatched");
+    caret(&mock, &mut plugin, &path, 150_000, 9);
+    check(&plugin);
+    let st = &plugin.files[&path];
+    assert!(st.huge.as_ref().unwrap().built.0 <= 150_000 && st.huge.as_ref().unwrap().built.1 > 150_000);
+    assert!(st.caret.is_some(), "caret on `{{` of line 150000");
+    let outer = st.brackets.iter().find(|b| b.depth == 0 && b.ch == '{');
+    assert!(outer.is_none_or(|b| b.outside), "outer fn brace is outside this window");
+    for _ in 0..10 {
+        caret(&mock, &mut plugin, &path, 150_000, 10);
+    }
+    assert!(plugin.files[&path].huge.as_ref().unwrap().complete(), "indexing finishes over later events");
+    caret(&mock, &mut plugin, &path, 1, 11);
+    check(&plugin);
+}
+
+#[test]
+fn far_jumps_in_huge_files_are_indexed_over_several_calls() {
+    let (mock, mut plugin) = install_and_activate();
+    let unit = "fn f(a: u8) {\n    let x = [(a + 1)];\n}\n";
+    let text = unit.repeat(3 * MAX_INDEX_BYTES_PER_CALL / unit.len());
+    let last = text.lines().count() as u32 - 2;
+    let path = open(&mock, &mut plugin, "far.rs", &text);
+    caret(&mock, &mut plugin, &path, last, 4);
+    let st = &plugin.files[&path];
+    assert!(st.huge.as_ref().unwrap().pending, "too far for one call: indents only");
+    assert!(st.brackets.is_empty() && !st.indents.is_empty());
+    for _ in 0..10 {
+        caret(&mock, &mut plugin, &path, last, 5);
+    }
+    let st = &plugin.files[&path];
+    assert!(!st.huge.as_ref().unwrap().pending);
+    assert!(!st.brackets.is_empty(), "brackets appear once indexing catches up");
+    assert!(st.brackets.iter().all(|b| b.depth < 3));
+}
+
+#[test]
+#[ignore]
+fn bench_two_million_lines() {
+    let (mock, mut plugin) = install_and_activate();
+    mock.set_setting("maxFileSize", "100000000");
+    let text = "fn f(a: u8) {\n    let x = [(a + 1)];\n}\n".repeat(700_000);
+    let t = std::time::Instant::now();
+    let path = open(&mock, &mut plugin, "huge.rs", &text);
+    eprintln!("open+scan+render: {:?}", t.elapsed());
+    let t = std::time::Instant::now();
+    caret(&mock, &mut plugin, &path, 1_500_000, 4);
+    eprintln!("caret jump: {:?}", t.elapsed());
+    let t = std::time::Instant::now();
+    marks(&mut plugin, &path, 1);
+    eprintln!("marks: {:?}", t.elapsed());
+}
+
+#[test]
+fn large_files_publish_a_window_around_the_caret() {
+    let (mock, mut plugin) = install_and_activate();
+    mock.set_setting("variables", "false");
+    let text = "fn f() {\n    let x = (1);\n}\n".repeat(12000);
+    let path = open(&mock, &mut plugin, "big.rs", &text);
+    let lines = |m: &MockHost| all_styled(m, &path).iter().map(|i| i.range.start.line).max().unwrap();
+    assert!(lines(&mock) <= WINDOW_LINES, "only the top window at first");
+    caret(&mock, &mut plugin, &path, 30000, 0);
+    let s = all_styled(&mock, &path);
+    assert!(s.iter().all(|i| i.range.start.line + WINDOW_LINES >= 30000 && i.range.start.line <= 30000 + WINDOW_LINES));
+    assert!(!s.is_empty());
+}
+
+/// Indent rainbow and rainbow variables on the largest fully scanned file
+/// (just under the huge-file limit): what every edit costs.
+#[test]
+#[ignore]
+fn bench_indents_and_variables() {
+    let unit = "    /**\n     * @param items the rows\n     */\n    function total(items, count) {\n        for (const item of items) {\n            if (item.qty > count) { sum += item.price * item.qty; }\n        }\n    }\n";
+    let mut src = String::new();
+    while src.len() + unit.len() < crate::huge::HUGE_BYTES {
+        src.push_str(unit);
+    }
+    let lines = src.lines().count();
+    let (_mock, mut plugin) = install_and_activate();
+    plugin.settings = None;
+    let s = plugin.settings();
+    let t = std::time::Instant::now();
+    let sc = crate::scanner::scan(&src, &crate::scanner::Lang::for_path("a.ts"), s.skip);
+    let scan = t.elapsed();
+    let t = std::time::Instant::now();
+    let ind = crate::scanner::scan_indents_from(&src, 4, 0, &s.indent_ignore);
+    let indents = t.elapsed();
+    let t = std::time::Instant::now();
+    let w = crate::scanner::words_with_docs(&sc, 0, src.len(), 0, true);
+    let colored = color_words(&s, "a.ts", &w, &Default::default());
+    let vars = t.elapsed();
+    println!("{lines} lines, {} MB: lex {scan:?}, indents {indents:?} ({} blocks), variables {vars:?} ({} colored)", src.len() >> 20, ind.len(), colored.len());
+}
