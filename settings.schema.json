@@ -603,9 +603,24 @@
       "type": "number",
       "title": "Indent guide opacity",
       "description": "Opacity (%) of the 'selected'/'related' indent tints.",
-      "default": 14,
+      "default": 20,
       "minimum": 1,
       "maximum": 100,
+      "group": "4. Indents"
+    },
+    "indentGuideColor": {
+      "type": "string",
+      "title": "Indent guide color",
+      "description": "'bracket': the block's bracket color (Rainbow Brackets); 'indent': the indent palette's color for that level.",
+      "default": "bracket",
+      "enum": ["bracket", "indent"],
+      "group": "4. Indents"
+    },
+    "indentGuideFade": {
+      "type": "boolean",
+      "title": "Fade outer blocks",
+      "description": "In 'related' mode, each enclosing block is fainter than the one inside it (down to half).",
+      "default": true,
       "group": "4. Indents"
     },
     "indentsPalette": {

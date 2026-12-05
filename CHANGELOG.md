@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.12.30
+
+- `indentGuideOpacity` default 14 → 20.
+- New `indentGuideColor`: `bracket` (the block's bracket color, default) | `indent` (the indent palette's level color).
+- New `indentGuideFade` (on): in `related` mode each enclosing block is a quarter fainter, down to half.
+
 ## 0.12.29
 
 - `selected`/`related` indents fill the whole indentation level of each block (the host paints cells, not thin lines, so a one-cell guide looked like a half-painted indent); `indentGuideOpacity` default 14.

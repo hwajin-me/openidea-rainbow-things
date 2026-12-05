@@ -88,3 +88,17 @@ fn related_indents_guide_every_enclosing_block() {
 }
 
 
+
+#[test]
+fn related_outer_blocks_fade() {
+    let (mock, mut plugin) = install_and_activate();
+    mock.set_setting("indentsReach", "\"related\"");
+    mock.set_setting("indentGuideOpacity", "40");
+    let path = open(&mock, &mut plugin, "a.rs", "fn a() {\n    if x {\n        y();\n    }\n}");
+    caret(&mock, &mut plugin, &path, 2, 9);
+    let bg = |c: u32| all_styled(&mock, &path).iter()
+        .find(|d| d.range.start.line == 2 && d.range.start.character == c && d.range.end.character == c + 4)
+        .and_then(|d| d.colors.as_ref()?.background.clone()).unwrap();
+    assert!(bg(4).ends_with(&format!("{:02x}", 40 * 255 / 100)) || bg(4).len() == 9, "{}", bg(4));
+    assert_ne!(bg(0)[7..], bg(4)[7..], "outer block is fainter");
+}

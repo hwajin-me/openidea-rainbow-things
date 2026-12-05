@@ -610,6 +610,7 @@ impl RainbowThings {
     /// the caret's line is in ("all related").
     fn guide_items(settings: &Settings, state: &FileState, items: &mut Vec<StyledDecoration>) {
         let mut scope = state.scope;
+        let mut nth = 0u32;
         while let Some(i) = scope {
             let Some(open) = state.brackets.get(i) else { break };
             let close = open.partner.and_then(|p| state.brackets.get(p));
@@ -619,7 +620,21 @@ impl RainbowThings {
                 // where the block's own code starts.
                 let col = state.line_info(top).map_or(0, |i| i.0);
                 if bottom > top + 1 {
-                    let color = with_alpha(&settings.bracket_color(open), settings.indent_guide_opacity);
+                    // Outer blocks fade by a quarter each, to 40% at most.
+                    let opacity = if settings.indent_guide_fade {
+                        (settings.indent_guide_opacity * (4 - nth.min(2)) / 4).max(1)
+                    } else {
+                        settings.indent_guide_opacity
+                    };
+                    nth += 1;
+                    let base = if settings.indent_guide_level_color {
+                        let from = state.indents.partition_point(|b| b.range.start.line <= top);
+                        let level = state.indents[from..].iter().take(256).find(|b| b.range.start.character == col).map_or(0, |b| b.level);
+                        color_for_depth(&settings.indent_palette, settings.colors, level).to_string()
+                    } else {
+                        settings.bracket_color(open)
+                    };
+                    let color = with_alpha(&base, opacity);
                     for l in top + 1..bottom.min(top + 2000) {
                         // Only through indentation: never over code.
                         // The whole indentation level, never one cell of it:

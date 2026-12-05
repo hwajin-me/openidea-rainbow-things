@@ -193,6 +193,10 @@ pub(crate) struct Settings {
     pub(crate) indent_related: bool,
     /// Opacity of those guides.
     pub(crate) indent_guide_opacity: u32,
+    /// Guides take the indent palette's level color instead of the bracket's.
+    pub(crate) indent_guide_level_color: bool,
+    /// In `related` mode, outer blocks fade (the caret's block is strongest).
+    pub(crate) indent_guide_fade: bool,
 }
 
 thread_local! {
@@ -320,7 +324,9 @@ impl Settings {
             indents: s_bool("indents", true),
             indent_selected: s_str("indentsReach", "selected") != "all",
             indent_related: s_str("indentsReach", "selected") == "related",
-            indent_guide_opacity: s_num("indentGuideOpacity", 14.0, 1.0, 100.0) as u32,
+            indent_guide_level_color: s_str("indentGuideColor", "bracket") == "indent",
+            indent_guide_fade: s_bool("indentGuideFade", true),
+            indent_guide_opacity: s_num("indentGuideOpacity", 20.0, 1.0, 100.0) as u32,
             indent_palette: pick("indentsPalette"),
             indent_width: s_num("indentWidth", 4.0, 1.0, 16.0) as u32,
             indent_auto: s_bool("indentWidthAuto", true),
