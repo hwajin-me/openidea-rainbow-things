@@ -163,6 +163,9 @@ pub(crate) struct Settings {
     pub(crate) block_border: Reach,
     /// Opacity of block border lines.
     pub(crate) block_border_opacity: u32,
+    /// Leave top-level blocks (no enclosing `{}`) without fill or border, so
+    /// the leftmost column keeps the plain indent colors.
+    pub(crate) block_skip_top: bool,
     /// Per-kind palettes (Rainbow Brackets' separate round/square/squiggly/angle colors).
     pub(crate) kind_palettes: [Option<Vec<String>>; 4],
     /// Leave depth-0 brackets uncolored.
@@ -345,6 +348,7 @@ impl Settings {
             block_fill_opacity: s_num("blockFillOpacity", 8.0, 1.0, 100.0) as u32,
             block_border: Reach::parse(&s_str("blockBorder", "none")),
             block_border_opacity: s_num("blockBorderOpacity", 35.0, 5.0, 100.0) as u32,
+            block_skip_top: s_bool("blockSkipTopLevel", false),
         };
         // More colors than the palette has: the rest come from the color
         // generator instead of wrapping around (Rainbow Brackets' behavior).

@@ -239,3 +239,20 @@ fn window_inside_a_block_keeps_the_enclosing_block() {
     let inner = blocks.at(Position::new(3, 2)).unwrap();
     assert_eq!(blocks.list[inner].open.start, Position::new(1, 7), "closer of a block opened above keeps its `{{`");
 }
+
+#[test]
+fn skip_top_level_blocks_leaves_the_leftmost_column_plain() {
+    let text = "fn a() {\n    if x {\n        y();\n    }\n}\n";
+    let count = |skip: &str| {
+        let (mock, mut plugin) = install_and_activate();
+        blocks_only(&mock, &[("blockFill", "\"all\""), ("blockBorder", "\"all\""), ("blockSkipTopLevel", skip)]);
+        let path = open(&mock, &mut plugin, "a.rs", text);
+        let s = static_set(&mock, &path);
+        (s.len(), s.iter().any(|i| i.range.start.character == 0 && i.range.start.line > 0))
+    };
+    let (all, left) = count("false");
+    let (skipped, left_skipped) = count("true");
+    assert!(left, "top-level border bar at column 0 by default");
+    assert!(!left_skipped, "no column-0 bar when skipping top level");
+    assert!(skipped > 0 && skipped < all, "inner block still drawn: {skipped} of {all}");
+}

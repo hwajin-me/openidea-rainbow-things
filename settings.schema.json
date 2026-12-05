@@ -560,6 +560,13 @@
       "maximum": 100,
       "group": "3. Caret pair & current block"
     },
+    "blockSkipTopLevel": {
+      "type": "boolean",
+      "title": "Skip top-level blocks",
+      "description": "No block fill or border for blocks not inside another `{}` (functions at the file's top level), so the leftmost column keeps the indent colors.",
+      "default": false,
+      "group": "3. Caret pair & current block"
+    },
     "indents": {
       "type": "boolean",
       "title": "Rainbow indentation",

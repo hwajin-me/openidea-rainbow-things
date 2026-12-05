@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.12.25
+
+- New `blockSkipTopLevel` (default off): no block fill or border for top-level blocks, so the leftmost column keeps the plain indent colors.
+
 ## 0.12.24
 
 - New settings:

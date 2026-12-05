@@ -26,6 +26,9 @@ pub(crate) fn deco(range: Range, fg: Option<String>, bg: Option<String>) -> Styl
 /// A block's depth color: its bracket's, or by depth when neither brace
 /// was scanned (a huge-file window inside the block).
 fn block_color<'a>(settings: &'a Settings, state: &FileState, b: &crate::blocks::Block) -> Option<&'a str> {
+    if settings.block_skip_top && b.parent == crate::blocks::NO_BLOCK && b.depth == 0 {
+        return None;
+    }
     if b.color == crate::blocks::NO_BLOCK {
         let pal = settings.kind_palettes[2].as_ref().unwrap_or(&settings.bracket_palette);
         return Some(crate::palette::color_for_depth(pal, settings.colors, b.depth as usize));

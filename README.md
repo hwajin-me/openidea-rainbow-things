@@ -28,6 +28,7 @@ Every option is in **Settings › Rainbow Things**. The **Preview** page opens a
 | `blockFillOpacity` | 1-100 (8) | Opacity of block fills. |
 | `blockBorder` | `none` \| `current` \| `all` (`none`) | Border lines on `{}` blocks in the depth color, drawn like the scope border: a bar down the block's column on its inner lines. `current` also underlines the braces; `all` draws bars only. |
 | `blockBorderOpacity` | 5-100 (35) | Opacity of block border lines. |
+- `blockSkipTopLevel`: skip fill and border on top-level blocks (leftmost column keeps indent colors).
 
 Block regions are computed once per scan. `current` modes live in the caret decoration set, so a caret move never republishes the static set. In long files the `all` modes follow the same window around the caret as other backgrounds, within the host's 10,000-item limit. In a huge file only blocks with a brace inside the scanned window are drawn.
 
