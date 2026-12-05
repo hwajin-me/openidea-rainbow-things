@@ -170,3 +170,40 @@ fn doxygen_yard_and_rust_doc_params() {
         assert_eq!(&got, want, "{path}");
     }
 }
+
+#[test]
+fn macro_type_and_doc_heuristics() {
+    let w = crate::scanner::scan_words("val a = foo!!.bar; q = baz!.x; println!(\"x\"); vec![1]; ok!{}\n");
+    let call = |name: &str| w.iter().find(|x| x.text == name).map(|x| x.call);
+    assert_eq!((call("foo"), call("baz"), call("println"), call("vec"), call("ok")), (Some(false), Some(false), Some(true), Some(true), Some(true)));
+    let w = crate::scanner::scan_words("while i < n { x << 2 }\nlet r = a ? b : c;\nd[x2:y2];\nm = {k: v};\nfn f(p: Point, q: u8): Out {}\nlet z: Zed = 1;\nconst o: { a: Num } = v;\nVec<u8>\n");
+    let typed = |name: &str| w.iter().find(|x| x.text == name).map(|x| x.typed);
+    for name in ["i", "n", "x", "c", "y2", "v"] {
+        assert_eq!(typed(name), Some(false), "{name}");
+    }
+    for name in ["Point", "Out", "Zed", "Num", "Vec"] {
+        assert_eq!(typed(name), Some(true), "{name}");
+    }
+    let php = "<?php\n/**\n * @param price Cost in $\n * @param int|null $limit max\n * @param \\App\\User $user who\n */\n";
+    let sc = crate::scanner::scan(php, &crate::scanner::Lang::for_path("a.php"), Default::default());
+    let got: Vec<_> = crate::scanner::doc_params(&sc, 0, php.len(), 0).iter().map(|w| w.text).collect();
+    assert_eq!(got, ["price", "limit", "user"]);
+}
+
+#[test]
+fn keywords_depend_on_the_language() {
+    let (_mock, mut plugin) = install_and_activate();
+    plugin.settings = None;
+    let s = plugin.settings();
+    let colored = |path: &str, src: &str| {
+        let w = crate::scanner::scan_words(src);
+        let c = color_words(&s, path, &w, &Default::default());
+        c.iter().filter_map(|(r, _)| w.iter().find(|x| x.range == *r).map(|x| x.text.to_string())).collect::<Vec<_>>()
+    };
+    assert_eq!(colored("a.rb", "unless done then\n  xx = begin_at\nend\n"), ["done", "xx", "begin_at"]);
+    assert_eq!(colored("a.go", "for kk := range items { ch := make(chan int) }\n"), ["kk", "items", "ch"]);
+    assert_eq!(colored("a.cpp", "auto data = sizeof xx; unsigned nn = 0;\n"), ["data", "xx", "nn"]);
+    // Keywords elsewhere are plain names here.
+    assert_eq!(colored("a.ts", "const data = open + match + mod;\n"), ["data", "open", "match", "mod"]);
+    assert_eq!(colored("a.kt", "val type = data\n"), ["type"]);
+}

@@ -170,6 +170,16 @@ fn is_generic_open(text: &str, i: usize) -> bool {
     prev_ok && next_ok
 }
 
+/// Pops `<` guesses off the top of the stack: they were comparisons, so
+/// they are neither colored nor flagged.
+fn drop_guessed_angles(stack: &mut Vec<(char, Option<usize>, u32, u32)>, out: &mut [Bracket]) {
+    while stack.last().is_some_and(|t| t.0 == '<') {
+        if let Some((_, Some(oi), _, _)) = stack.pop() {
+            out[oi].ch = NOT_A_BRACKET;
+        }
+    }
+}
+
 /// Bracket characters in code with their nesting depth and matching partner.
 #[cfg(test)]
 pub(crate) fn scan_brackets_in(s: &Scanned, kinds: Kinds) -> Vec<Bracket> {
@@ -270,6 +280,12 @@ pub(crate) fn scan_brackets_from(s: &Scanned, kinds: Kinds, span: std::ops::Rang
             }
             continue;
         }
+        // A `<` still open at `;`, or at a block `{` after a space or `)`
+        // (`if a<b {`), was a comparison: type parameters never contain them.
+        let ends_statement = bytes[i] == b';' || (bytes[i] == b'{' && i > 0 && matches!(bytes[i - 1], b' ' | b'\t' | b')'));
+        if ends_statement && s.code.get(i) {
+            drop_guessed_angles(&mut stack, &mut out);
+        }
         if !matches!(bytes[i], b'(' | b')' | b'[' | b']' | b'{' | b'}' | b'<' | b'>') || !s.code.get(i) || !enabled(&kinds, ch) {
             continue;
         }
@@ -292,14 +308,7 @@ pub(crate) fn scan_brackets_from(s: &Scanned, kinds: Kinds, span: std::ops::Rang
         }
         // An unclosed `<` (a comparison we guessed wrong) never blocks a real closer.
         if ch != '>' {
-            while stack.last().map(|t| t.0) == Some('<')
-                && let Some((_, oi, _, _)) = stack.pop() {
-                // A `<` guessed as generic was a comparison: not a bracket,
-                // so neither colored nor flagged.
-                if let Some(oi) = oi {
-                    out[oi].ch = NOT_A_BRACKET;
-                }
-            }
+            drop_guessed_angles(&mut stack, &mut out);
         }
         let depth = stack.len().saturating_sub(1);
         let mut partner = None;

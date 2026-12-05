@@ -13,6 +13,7 @@ pub(crate) fn color_words(
     all: &[scanner::WordOccurrence],
     tag_starts: &std::collections::HashSet<(u32, u32)>,
 ) -> Vec<(Range, Rc<String>)> {
+    let ext = path.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
     // Name-only filters are decided once per distinct name.
     let mut ids: HashMap<&str, Option<u32>> = HashMap::new();
     let mut names: Vec<&str> = Vec::new();
@@ -27,7 +28,7 @@ pub(crate) fn color_words(
         let id = *ids.entry(w.text).or_insert_with(|| {
             let t = w.text;
             let skip = t.chars().count() < settings.var_min_len
-                || (settings.var_skip_keywords && KEYWORDS.contains(&t))
+                || (settings.var_skip_keywords && is_keyword(t, &ext))
                 || (settings.var_skip_capitalized && t.starts_with(|c: char| c.is_uppercase()))
                 || t.chars().all(|c| c == '_');
             if skip {
@@ -179,20 +180,51 @@ pub(crate) fn arrow_words(settings: &Settings, arrows: &[(Range, usize)]) -> Vec
         .collect()
 }
 
-/// Keywords and primitive type names common across mainstream languages;
-/// never colored as variables.
+/// Keywords and primitive type names shared by mainstream languages; never
+/// colored as variables. Words that are keywords in one language but common
+/// names in others (`data`, `type`, `match`, ...) are in [`language_keywords`].
 const KEYWORDS: &[&str] = &[
     "abstract", "and", "as", "async", "await", "break", "case", "catch", "class", "const", "continue",
-    "crate", "def", "default", "defer", "del", "do", "dyn", "elif", "else", "enum", "except", "export",
-    "extends", "extern", "false", "final", "finally", "fn", "for", "from", "fun", "func", "function",
-    "go", "if", "impl", "implements", "import", "in", "interface", "is", "lambda", "let", "loop",
-    "match", "mod", "move", "mut", "new", "nil", "None", "not", "null", "object", "or", "override",
-    "package", "pass", "private", "protected", "pub", "public", "raise", "ref", "return", "self",
-    "Self", "static", "struct", "super", "switch", "this", "throw", "throws", "trait", "true", "True",
-    "False", "try", "type", "typeof", "undefined", "unsafe", "use", "val", "var", "void", "when",
-    "where", "while", "with", "yield", "instanceof", "readonly", "sealed", "data", "inline", "internal",
-    "open", "lateinit", "companion", "goto", "volatile", "transient", "synchronized", "native",
-    "boolean", "int", "long", "short", "byte", "char", "float", "double", "string", "bool", "u8", "u16",
-    "u32", "u64", "u128", "usize", "i8", "i16", "i32", "i64", "i128", "isize", "f32", "f64", "str", "php",
+    "def", "defer", "del", "do", "elif", "else", "elseif", "elsif", "enum", "except", "export", "extends",
+    "extern", "false", "final", "finally", "fn", "for", "foreach", "fun", "func", "function", "if", "impl",
+    "implements", "import", "in", "instanceof", "interface", "is", "lambda", "let", "loop", "new", "nil",
+    "None", "not", "null", "nullptr", "or", "override", "package", "pass", "private", "protected", "pub",
+    "public", "raise", "readonly", "return", "sealed", "self", "Self", "static", "struct", "super",
+    "switch", "this", "throw", "throws", "trait", "true", "True", "False", "try", "typeof", "undefined",
+    "unless", "until", "unsafe", "use", "val", "var", "void", "when", "where", "while", "yield",
+    "internal", "lateinit", "companion", "goto", "volatile", "transient", "synchronized", "native",
+    "boolean", "int", "long", "short", "byte", "char", "float", "double", "bool", "u8", "u16", "u32",
+    "u64", "u128", "usize", "i8", "i16", "i32", "i64", "i128", "isize", "f32", "f64", "php",
 ];
+
+/// Keywords of one language (by file extension) that are ordinary names
+/// elsewhere.
+fn language_keywords(ext: &str) -> &'static [&'static str] {
+    match ext {
+        "rs" => &["crate", "dyn", "match", "mod", "move", "mut", "ref", "str", "type"],
+        "kt" | "kts" => &["data", "inline", "object", "open", "typealias", "vararg", "reified", "crossinline", "noinline", "out"],
+        "go" => &["go", "range", "chan", "select", "fallthrough", "map", "type", "string", "rune", "error", "any"],
+        "py" | "pyi" | "pyw" => &["with", "from", "global", "nonlocal", "assert", "match", "str", "dict", "list"],
+        "rb" | "rake" | "gemspec" => &["end", "begin", "rescue", "ensure", "then", "module", "redo", "retry", "alias", "defined"],
+        "lua" => &["end", "local", "then", "repeat"],
+        "sh" | "bash" | "zsh" | "fish" => &["fi", "then", "done", "esac", "local", "echo", "export"],
+        "c" | "h" | "cc" | "cpp" | "cxx" | "hpp" | "hh" | "hxx" | "ino" | "m" | "mm" => &[
+            "auto", "unsigned", "signed", "typedef", "sizeof", "template", "typename", "delete", "virtual", "namespace",
+            "using", "union", "constexpr", "operator", "inline", "register", "noexcept", "decltype", "explicit", "friend",
+            "mutable", "std", "string",
+        ],
+        "swift" => &["guard", "protocol", "extension", "inout", "init", "deinit", "subscript", "some", "type", "open"],
+        "php" => &["echo", "array", "endforeach", "endif", "endwhile", "namespace", "trait", "match", "string", "mixed", "object"],
+        "ts" | "tsx" | "mts" | "cts" => &["type", "from", "string", "number", "any", "unknown", "never", "keyof", "declare", "namespace", "module", "of"],
+        "js" | "jsx" | "mjs" | "cjs" => &["from", "of", "with"],
+        "java" | "cs" => &["record", "var", "string", "object", "default"],
+        "scala" => &["object", "match", "type", "with", "implicit", "lazy"],
+        _ => &[],
+    }
+}
+
+/// Whether `word` is a keyword in the file's language.
+fn is_keyword(word: &str, ext: &str) -> bool {
+    KEYWORDS.contains(&word) || language_keywords(ext).contains(&word)
+}
 

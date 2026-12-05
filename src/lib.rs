@@ -159,7 +159,10 @@ impl RainbowThings {
         if let Some(h) = &state.huge {
             let (a, b) = h.built;
             let quarter = WINDOW_LINES / 2;
-            if line < a + quarter && a > 0 || line + quarter > b {
+            // Near the end of the file the window cannot grow further, so
+            // only rebuild there while indexing is still catching up.
+            let below_end = b < h.lines() || h.pending;
+            if line < a + quarter && a > 0 || (line + quarter > b && below_end) {
                 state.window = (line.saturating_sub(WINDOW_LINES), line + WINDOW_LINES);
                 Self::build_window(&settings, state, path);
                 rebuilt = true;

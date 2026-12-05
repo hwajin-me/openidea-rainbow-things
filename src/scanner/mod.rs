@@ -30,7 +30,29 @@ pub(crate) struct Lang {
     pub(crate) backtick_strings: bool,
     /// `"` strings may span lines (Rust); otherwise they end at the line break.
     pub(crate) multiline_strings: bool,
+    /// Extra lexical rules (`NESTED_COMMENTS`, `TRIPLE_QUOTES`, ...).
+    pub(crate) features: u16,
+    /// String interpolation: (string delimiter, sigil before `{`), e.g.
+    /// JavaScript `` ` `` + `$`, Kotlin `"` + `$`, Ruby `"` + `#`.
+    pub(crate) interpolation: Option<(u8, u8)>,
 }
+
+/// Block comments nest (Rust, Kotlin, Swift, Scala, Haskell).
+pub(crate) const NESTED_COMMENTS: u16 = 1;
+/// Rust raw strings `r#"..."#`.
+pub(crate) const RUST_RAW_STRINGS: u16 = 2;
+/// `"""` / `\'\'\'` strings span lines.
+pub(crate) const TRIPLE_QUOTES: u16 = 4;
+/// Backtick strings have no escapes (Go raw strings).
+pub(crate) const RAW_BACKTICKS: u16 = 8;
+/// `#` starts a comment only at the start of a word (shells: `$#`, `${#a}`).
+pub(crate) const HASH_STARTS_WORD: u16 = 16;
+/// `1'000'000` digit separators (C++14).
+pub(crate) const DIGIT_SEPARATORS: u16 = 32;
+/// `#[Attr]` is an attribute, not a comment (PHP 8).
+pub(crate) const PHP_ATTRIBUTES: u16 = 64;
+/// `/.../` regular expression literals (JavaScript, TypeScript).
+pub(crate) const REGEX_LITERALS: u16 = 128;
 
 impl Lang {
     /// Default comment and quote rules for C-like source.
@@ -40,7 +62,14 @@ impl Lang {
         single_quote_strings: true,
         backtick_strings: true,
         multiline_strings: false,
+        features: 0,
+        interpolation: None,
     };
+
+    /// Whether a lexical feature is on.
+    pub(crate) fn has(&self, feature: u16) -> bool {
+        self.features & feature != 0
+    }
 
     /// Picks comment/string rules from a file's extension.
     pub(crate) fn for_path(path: &str) -> Lang {
@@ -52,9 +81,19 @@ impl Lang {
                 single_quote_strings: false,
                 backtick_strings: false,
                 multiline_strings: true,
+                features: NESTED_COMMENTS | RUST_RAW_STRINGS,
                 ..Self::C_LIKE
             },
-            "py" | "pyi" | "pyw" | "sh" | "bash" | "zsh" | "fish" | "rb" | "rake" | "gemspec" | "yaml" | "yml" | "toml" | "r"
+            "py" | "pyi" | "pyw" => Lang { features: TRIPLE_QUOTES, ..hash },
+            "sh" | "bash" | "zsh" | "fish" => Lang { features: HASH_STARTS_WORD, ..hash },
+            "rb" | "rake" | "gemspec" => Lang { interpolation: Some((b'"', b'#')), ..hash },
+            "js" | "jsx" | "mjs" | "cjs" | "ts" | "tsx" | "mts" | "cts" => Lang {
+                features: REGEX_LITERALS,
+                interpolation: Some((b'`', b'$')),
+                ..Self::C_LIKE
+            },
+            "c" | "h" | "cc" | "cpp" | "cxx" | "hpp" | "hh" | "hxx" | "ino" => Lang { features: DIGIT_SEPARATORS, ..Self::C_LIKE },
+            "yaml" | "yml" | "toml" | "r"
             | "pl" | "pm" | "cmake" | "nix" | "conf" | "ini" | "cfg" | "properties" | "tf" | "hcl" | "ex"
             | "exs" | "jl" | "cr" | "nim" | "ps1" | "makefile" | "mk" | "dockerfile" | "containerfile"
             | "gitignore" | "dockerignore" | "env" | "awk" | "tcl" | "coffee" | "graphql" | "gql" => hash,
@@ -66,6 +105,8 @@ impl Lang {
                 single_quote_strings: false,
                 backtick_strings: false,
                 multiline_strings: false,
+                features: NESTED_COMMENTS,
+                interpolation: None,
             },
             "ml" | "mli" | "fs" | "fsi" | "fsx" | "pas" => Lang {
                 line_comments: &["//"],
@@ -73,6 +114,8 @@ impl Lang {
                 single_quote_strings: false,
                 backtick_strings: false,
                 multiline_strings: true,
+                features: 0,
+                interpolation: None,
             },
             "html" | "htm" | "xml" | "vue" | "svelte" | "svg" | "xhtml" | "plist" | "xaml" | "jsp" => Lang {
                 line_comments: &[],
@@ -85,14 +128,18 @@ impl Lang {
                 single_quote_strings: false,
                 backtick_strings: false,
                 multiline_strings: false,
+                features: 0,
+                interpolation: None,
             },
-            "php" => Lang { line_comments: &["//", "#"], ..Self::C_LIKE },
+            "php" => Lang { line_comments: &["//", "#"], features: PHP_ATTRIBUTES, ..Self::C_LIKE },
             "clj" | "cljs" | "cljc" | "edn" | "lisp" | "el" | "scm" | "rkt" | "fnl" => Lang {
                 line_comments: &[";"],
                 block_comment: None,
                 single_quote_strings: false,
                 backtick_strings: false,
                 multiline_strings: true,
+                features: 0,
+                interpolation: None,
             },
             "erl" | "hrl" | "tex" | "sty" => Lang {
                 line_comments: &["%"],
@@ -100,14 +147,22 @@ impl Lang {
                 single_quote_strings: false,
                 backtick_strings: false,
                 multiline_strings: false,
+                features: 0,
+                interpolation: None,
             },
-            "vim" => Lang { line_comments: &["\""], block_comment: None, single_quote_strings: true, backtick_strings: false, multiline_strings: false },
-            "bat" | "cmd" => Lang { line_comments: &["REM ", "rem ", "::"], block_comment: None, single_quote_strings: false, backtick_strings: false, multiline_strings: false },
+            "vim" => Lang { line_comments: &["\""], block_comment: None, single_quote_strings: true, backtick_strings: false, multiline_strings: false, features: 0, interpolation: None },
+            "bat" | "cmd" => Lang { line_comments: &["REM ", "rem ", "::"], block_comment: None, single_quote_strings: false, backtick_strings: false, multiline_strings: false, features: 0, interpolation: None },
             "json" | "jsonc" | "json5" => Self::C_LIKE,
-            "kt" | "kts" | "swift" | "scala" | "groovy" | "gradle" | "go" | "dart" | "java" | "cs" => Lang {
+            "kt" | "kts" => Lang {
                 multiline_strings: true,
+                features: NESTED_COMMENTS | TRIPLE_QUOTES,
+                interpolation: Some((b'"', b'$')),
                 ..Self::C_LIKE
             },
+            "swift" | "scala" => Lang { multiline_strings: true, features: NESTED_COMMENTS | TRIPLE_QUOTES, ..Self::C_LIKE },
+            "go" => Lang { multiline_strings: true, single_quote_strings: false, features: RAW_BACKTICKS, ..Self::C_LIKE },
+            "java" | "groovy" | "gradle" | "dart" => Lang { multiline_strings: true, features: TRIPLE_QUOTES, ..Self::C_LIKE },
+            "cs" => Lang { multiline_strings: true, ..Self::C_LIKE },
             _ => Self::C_LIKE,
         }
     }

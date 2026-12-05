@@ -59,37 +59,8 @@ pub(crate) fn scan_words_range<'a>(s: &Scanned<'a>, from: usize, to: usize, line
         let word = &text[start..i];
         let st = cur.at(start);
         let width = if word.is_ascii() { word.len() as u32 } else { word.encode_utf16().count() as u32 };
-        let mut k = i;
-        while k < n && bytes[k] == b' ' {
-            k += 1;
-        }
-        let next = bytes.get(k).copied();
-        // `name!` is a macro, but `name !== x` / `name != x` is a comparison.
-        let mut call = next == Some(b'(') || (next == Some(b'!') && bytes.get(k + 1) != Some(&b'='));
-        // The name after `fun` / `fn` / `def` / `function` / `func` is a function.
-        if !call {
-            let mut e = start;
-            while e > 0 && bytes[e - 1] == b' ' {
-                e -= 1;
-            }
-            let mut a = e;
-            while a > 0 && bytes[a - 1].is_ascii_alphabetic() {
-                a -= 1;
-            }
-            call = e > a && e < start && matches!(&text[a..e], "fun" | "fn" | "def" | "function" | "func");
-        }
-        let mut b = start;
-        while b > 0 && bytes[b - 1] == b' ' {
-            b -= 1;
-        }
-        let p1 = b >= 1 && bytes[b - 1] == b':';
-        let p2 = |pat: &[u8]| b >= 2 && &bytes[b - 2..b] == pat;
-        let typed = (p1 && !p2(b"::"))
-            // `-> T` is a return type, but `x -> x` (Kotlin/Java lambdas) is not:
-            // lowercase return types are primitives, which are keywords anyway.
-            || (p2(b"->") && word.starts_with(|c: char| c.is_uppercase()))
-            || next == Some(b'<') && !call
-            || bytes.get(k..k + 2) == Some(&b"::"[..]);
+        let call = is_call(bytes, start, i) || follows_function_keyword(bytes, start);
+        let typed = is_type_position(bytes, start, i, word);
         out.push(WordOccurrence {
             range: Range { start: st, end: Position::new(st.line, st.character + width) },
             text: word,
@@ -210,6 +181,11 @@ fn param_tag(bytes: &[u8], at: usize) -> Option<(usize, usize)> {
             k = skip_braced_type(bytes, k);
             continue;
         }
+        // A type starting with `\\` or `?` (`\\App\\User`, `?int`).
+        if matches!(bytes.get(k), Some(b'\\' | b'?')) {
+            k = skip_type_to_dollar(bytes, k);
+            continue;
+        }
         if bytes.get(k) == Some(&b'$') {
             k += 1;
         }
@@ -237,20 +213,110 @@ fn skip_braced_type(bytes: &[u8], open: usize) -> usize {
     k
 }
 
+/// A byte inside one PHPDoc type token: `int|null`, `array<int>`, `?Foo`, `\\App\\User`.
 fn is_type_byte(b: u8) -> bool {
-    b == b' ' || b.is_ascii_alphanumeric() || b"_|<>[]?,\\".contains(&b)
+    b.is_ascii_alphanumeric() || b"_|<>[]?,\\".contains(&b)
 }
 
-/// PHPDoc `Type $name`: the word ending at `end` is a type when a `$` follows.
+/// PHPDoc `Type $name`: the word ending at `end` is a type when the rest of
+/// that one type token is followed by spaces and `$name`.
 fn php_type_before_variable(bytes: &[u8], end: usize) -> bool {
-    bytes.get(skip_type_to_dollar(bytes, end)) == Some(&b'$')
+    let dollar = skip_type_to_dollar(bytes, end);
+    bytes.get(dollar) == Some(&b'$') && identifier_end(bytes, dollar + 1).is_some()
 }
 
+/// From the end of a type's first word to where its `$name` would start:
+/// the rest of the type token, then spaces.
 fn skip_type_to_dollar(bytes: &[u8], mut at: usize) -> usize {
     while at < bytes.len() && is_type_byte(bytes[at]) {
         at += 1;
     }
+    skip_spaces(bytes, at)
+}
+
+/// First byte at or after `at` that is not a space.
+fn next_nonspace(bytes: &[u8], mut at: usize) -> usize {
+    while at < bytes.len() && bytes[at] == b' ' {
+        at += 1;
+    }
     at
+}
+
+/// Start of the run of spaces ending at `at`.
+fn prev_nonspace(bytes: &[u8], mut at: usize) -> usize {
+    while at > 0 && bytes[at - 1] == b' ' {
+        at -= 1;
+    }
+    at
+}
+
+/// A call `name(` or a macro `name!(` / `name![` / `name!{`; not `x!!`,
+/// `x!.y` or `x != y`.
+fn is_call(bytes: &[u8], _start: usize, end: usize) -> bool {
+    let k = next_nonspace(bytes, end);
+    match bytes.get(k) {
+        Some(b'(') => true,
+        Some(b'!') => matches!(bytes.get(next_nonspace(bytes, k + 1)), Some(b'(' | b'[' | b'{')),
+        _ => false,
+    }
+}
+
+/// The name right after `fun` / `fn` / `def` / `function` / `func`.
+fn follows_function_keyword(bytes: &[u8], start: usize) -> bool {
+    let e = prev_nonspace(bytes, start);
+    let mut a = e;
+    while a > 0 && bytes[a - 1].is_ascii_alphabetic() {
+        a -= 1;
+    }
+    e > a && e < start && matches!(&bytes[a..e], b"fun" | b"fn" | b"def" | b"function" | b"func")
+}
+
+/// Whether the word at `start..end` names a type: `name: Type` in a
+/// declaration, `-> Type`, `Type<` (no space: `a < b` is a comparison) or
+/// `Type::`.
+fn is_type_position(bytes: &[u8], start: usize, end: usize, word: &str) -> bool {
+    let capitalized = word.starts_with(|c: char| c.is_uppercase());
+    let b = prev_nonspace(bytes, start);
+    let before = |pat: &[u8]| b >= pat.len() && &bytes[b - pat.len()..b] == pat;
+    let after_colon = b >= 1 && bytes[b - 1] == b':' && !before(b"::") && declaration_colon(bytes, b - 1, capitalized);
+    // `-> T` is a return type, but `x -> x` (Kotlin/Java lambdas) is not:
+    // lowercase return types are primitives, which are keywords anyway.
+    let after_arrow = before(b"->") && capitalized;
+    let generic = bytes.get(end) == Some(&b'<') && !matches!(bytes.get(end + 1), Some(b' ' | b'=' | b'<') | None);
+    let path = bytes.get(end..end + 2) == Some(&b"::"[..]);
+    after_colon || after_arrow || generic || path
+}
+
+/// Whether the `:` at `colon` starts a type annotation (`x: T`, `): T`)
+/// rather than a ternary `a ? b : c`, a slice `d[x:y]` or a map `{k: v}`.
+fn declaration_colon(bytes: &[u8], colon: usize, capitalized: bool) -> bool {
+    let e = prev_nonspace(bytes, colon);
+    if e > 0 && matches!(bytes[e - 1], b')' | b'?') {
+        // `fn f(): T` return type; `x?: T` optional field.
+        return bytes[e - 1] == b')' || e > 1 && bytes[e - 2].is_ascii_alphanumeric();
+    }
+    let mut a = e;
+    while a > 0 && (bytes[a - 1].is_ascii_alphanumeric() || bytes[a - 1] == b'_') {
+        a -= 1;
+    }
+    if a == e {
+        return false;
+    }
+    let p = prev_nonspace(bytes, a);
+    match p.checked_sub(1).map(|q| bytes[q]) {
+        None | Some(b'\n') | Some(b'(') | Some(b',') => true,
+        // `{ a: number }` is a type, `{ k: v }` a map: only types are capitalized.
+        Some(b'{') => capitalized,
+        Some(b'?') | Some(b'[') => false,
+        _ => {
+            let mut w = p;
+            while w > 0 && bytes[w - 1].is_ascii_alphabetic() {
+                w -= 1;
+            }
+            matches!(&bytes[w..p], b"let" | b"val" | b"var" | b"const" | b"mut" | b"pub" | b"static" | b"readonly" | b"private" | b"public" | b"protected")
+                || p > 0 && matches!(bytes[p - 1], b' ' | b'\t') && bytes[..p].iter().rev().take_while(|&&c| c != b'\n').all(|&c| c == b' ' || c == b'\t')
+        }
+    }
 }
 
 /// Code words plus doc-comment parameter names, in text order.

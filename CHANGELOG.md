@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.12.6
+- Lexer: Rust raw strings and nested block comments (Rust, Kotlin, Swift, Scala, Haskell); triple-quoted strings (Python, Kotlin, Java, Swift, Scala, Dart); Go raw strings without escapes; JavaScript/TypeScript regex literals; `${}` / `#{}` interpolations colored as code (JS/TS, Kotlin, Ruby); C++ digit separators `1'000`; PHP `#[Attr]`; shell `$#` / `${#a}` are not comments.
+- Comparisons `a<b` no longer shift later bracket depths.
+- Variables: `x!!` / `x!.` / `x != y` are not macros; `a < b`, ternaries, slices and map literals no longer hide names as "types"; keywords are per language (Ruby `end`, Go `range`, C++ `auto`, ... ; `data`, `type`, `match` stay names where they are not keywords); `@param price Cost in $` keeps `price`.
+- Huge files: lexing and indexing resume at byte limits within the per-call budget; caret lookups use binary search; no window rebuild on every caret move near the end of a file; ~8 MB less retained memory on a 2M-line file.
+- Faster rendering with per-render color caches; comment and string runs are skipped in bulk.
+
 ## 0.12.5
 - Ruby: block parameters `{ |x| }` / `do |x|` and stabby lambdas `->(x) {}` are rainbow; `=>` hash rockets are left alone; YARD `@param name [Type]`.
 - C / C++: `->` member access is no longer taken for an arrow; Doxygen `\param`, `@param[in]`, `@tparam`.
