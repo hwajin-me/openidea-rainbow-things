@@ -53,7 +53,7 @@ impl RainbowThings {
                 };
                 // Running the same command again turns it off, like Esc.
                 self.scope_mode = if self.scope_mode == mode { 0 } else { mode };
-                self.settings();
+                self.reload_settings();
                 for state in self.files.values_mut() {
                     state.caret_published = None;
                 }

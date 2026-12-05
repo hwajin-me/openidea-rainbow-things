@@ -59,12 +59,32 @@ struct RainbowThings {
     /// Scope style toggled by a command (Rainbow Brackets' ⌘-click
     /// highlight / ⌥-click restrain): 1 highlight + border, 2 restrain.
     scope_mode: u8,
+    /// When `settings` was last read from the host.
+    settings_loaded: Option<std::time::Instant>,
 }
 
+/// How long scans reuse settings before reading them again: reading costs
+/// dozens of host calls, and a burst of edits needs them only once.
+const SETTINGS_TTL: std::time::Duration = if cfg!(test) {
+    std::time::Duration::ZERO
+} else {
+    std::time::Duration::from_secs(2)
+};
+
 impl RainbowThings {
-    /// Settings are re-read on every scan so a changed value applies even
-    /// when the host does not deliver a settings-changed event.
+    /// Settings for a scan: re-read at most every `SETTINGS_TTL`, so a
+    /// changed value applies even when the host does not deliver a
+    /// settings-changed event.
     fn settings(&mut self) -> Rc<Settings> {
+        if let (Some(s), Some(at)) = (&self.settings, self.settings_loaded)
+            && at.elapsed() < SETTINGS_TTL {
+            return Rc::clone(s);
+        }
+        self.reload_settings()
+    }
+
+    /// Read settings from the host now, with the scope command's overrides.
+    fn reload_settings(&mut self) -> Rc<Settings> {
         let mut s = Settings::load();
         match self.scope_mode {
             1 => (s.scope, s.scope_fill, s.scope_border, s.scope_restrain) = (true, true, true, false),
@@ -73,13 +93,14 @@ impl RainbowThings {
         }
         let s = Rc::new(s);
         self.settings = Some(Rc::clone(&s));
+        self.settings_loaded = Some(std::time::Instant::now());
         s
     }
 
     fn current_settings(&mut self) -> Rc<Settings> {
         match &self.settings {
             Some(s) => Rc::clone(s),
-            None => self.settings(),
+            None => self.reload_settings(),
         }
     }
 
@@ -329,7 +350,7 @@ impl SyntaxDecorations for RainbowThings {
 impl Plugin for RainbowThings {
     fn activate(&mut self, _ctx: &openidea_plugin::Context) -> Result<(), Error> {
         reset_index_budget();
-        self.settings = Some(Rc::new(Settings::load()));
+        self.reload_settings();
         let events = host::subscribe(EventKind::FileOpened).is_ok();
         let _ = host::subscribe(EventKind::FileClosed);
         let _ = host::subscribe(EventKind::SettingsChanged);
@@ -424,7 +445,7 @@ impl RainbowThings {
                     }
                 }
                 Event::Other { kind, .. } if kind == "settings-changed" => {
-                    self.settings = Some(Rc::new(Settings::load()));
+                    self.reload_settings();
                     self.files.clear();
                     self.marked.clear();
                     self.render_open();

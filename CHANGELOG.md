@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.12.9
+- Settings are read from the host at most every 2 s during scans (dozens of host calls each) instead of on every edit; settings-changed and scope commands still reload at once, and a settings change no longer drops the active scope highlight/restrain mode.
+- Huge files: after an edit, line offsets before the first change are reused; only the rest of the text is searched for line breaks.
+
 ## 0.12.8
 - Huge files: an edit re-indexes from the checkpoint before the first changed byte instead of from the top of the file (lexer state, bracket stacks and unmatched brackets before it are reused).
 - Settings are shared instead of cloned on every caret move and syntax-mark request.

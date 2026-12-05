@@ -98,6 +98,7 @@ mod tests {
                 assert_eq!(x.iter().map(|o| (o.line, o.col)).collect::<Vec<_>>(), y.iter().map(|o| (o.line, o.col)).collect::<Vec<_>>());
             }
             assert_eq!(reused.unmatched, fresh.unmatched, "edit at {at}");
+            assert_eq!(reused.line_starts, fresh.line_starts, "edit at {at}");
             assert!((0..reused.text.len()).all(|i| reused.code.get(i) == fresh.code.get(i)));
         }
     }
@@ -174,8 +175,14 @@ pub(crate) const INDEX_STEP_BYTES: usize = 3_000_000;
 impl Huge {
     /// Initialize line offsets and scan metadata for a huge file.
     pub(crate) fn new(text: String, path: &str, settings: &Settings) -> Huge {
-        let mut line_starts = vec![0u32];
-        line_starts.extend(text.bytes().enumerate().filter(|(_, b)| *b == b'\n').map(|(i, _)| i as u32 + 1));
+        Self::with_lines(text, vec![0], path, settings)
+    }
+
+    /// Like `new`, with the line starts up to the last of `line_starts`
+    /// already known (they are extended to the end of the text).
+    fn with_lines(text: String, mut line_starts: Vec<u32>, path: &str, settings: &Settings) -> Huge {
+        let from = *line_starts.last().unwrap_or(&0) as usize;
+        line_starts.extend(text.as_bytes()[from..].iter().enumerate().filter(|(_, b)| **b == b'\n').map(|(i, _)| (from + i) as u32 + 1));
         // Millions of offsets otherwise retain nearly twice their live allocation.
         line_starts.shrink_to_fit();
         let indent_unit = settings
@@ -216,16 +223,19 @@ impl Huge {
     /// before the first changed byte are kept, so an edit costs a re-index
     /// from there instead of from the top of the file.
     pub(crate) fn reuse(old: Box<Huge>, text: String, path: &str, settings: &Settings) -> Huge {
-        let mut h = Huge::new(text, path, settings);
-        if old.fingerprint != settings.fingerprint || old.lang != h.lang {
-            return h;
+        if old.fingerprint != settings.fingerprint || old.lang != Lang::for_path(path) {
+            return Huge::new(text, path, settings);
         }
-        let (a, b) = (old.text.as_bytes(), h.text.as_bytes());
+        let (a, b) = (old.text.as_bytes(), text.as_bytes());
         let n = a.len().min(b.len());
         // Compare 4 KiB blocks first, then bytes inside the differing block.
         let block = (0..n).step_by(4096).find(|&i| a[i..n.min(i + 4096)] != b[i..n.min(i + 4096)]).unwrap_or(n);
         let diff = (block..n).find(|&i| a[i] != b[i]).unwrap_or(n);
         let line = old.line_starts.partition_point(|&s| s as usize <= diff).saturating_sub(1) as u32;
+        // Lines starting at or before the first change start at the same
+        // offsets: only the rest of the text is searched for line breaks.
+        let known = old.line_starts[..=line as usize].to_vec();
+        let mut h = Huge::with_lines(text, known, path, settings);
         let mut k = (line / CHECKPOINT_LINES) as usize;
         k = k.min(old.checkpoints.len().saturating_sub(1));
         while k > 0 && old.snapshots.get(k).is_none_or(|s| s.is_none()) {
