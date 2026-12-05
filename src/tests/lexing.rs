@@ -35,6 +35,21 @@ fn javascript_regex_literals_are_skipped() {
 }
 
 #[test]
+fn triple_quotes_close_at_the_end_of_a_quote_run() {
+    assert!(all_paired("a.kt", "listOf(\"\"\"\"x\"\"\"\", f(y))\n"));
+    assert_eq!(chars("a.kt", "listOf(\"\"\"\"x\"\"\"\", f(y))\n"), "(())");
+}
+
+#[test]
+fn jsx_tags_are_not_regex_literals() {
+    let text = "function A({ c }: P) { return <Root className={cn(\"x\", c)} {...p} />; }\nfunction B() { return <p>{a}</p>; }\n";
+    assert!(all_paired("a.tsx", text));
+    assert!(all_paired("a.jsx", "const x = <div>{f(y)}</div>;\nconst z = a / b;\n"));
+    assert!(all_paired("a.tsx", "const d = <p>({a.length}/{MAX} samples)</p>;\n"));
+    assert_eq!(chars("a.js", "v.replace(/</g, \"(\").replace(/>/g, \")\");\n"), "()()");
+}
+
+#[test]
 fn rust_raw_strings_and_nested_comments() {
     assert_eq!(chars("a.rs", "let s = r#\"a \" ( b\"#; f(x);"), "()");
     assert_eq!(chars("a.rs", "let s = br\"(\"; g(y);"), "()");

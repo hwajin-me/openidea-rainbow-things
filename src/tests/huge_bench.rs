@@ -115,3 +115,44 @@ fn bench_indents_and_variables() {
     let vars = t.elapsed();
     println!("{lines} lines, {} MB: lex {scan:?}, indents {indents:?} ({} blocks), variables {vars:?} ({} colored)", src.len() >> 20, ind.len(), colored.len());
 }
+
+/// Scan every source file under `RAINBOW_CORPUS` and report brackets left
+/// unmatched (compiling code should have none) and the slowest files.
+#[test]
+#[ignore]
+fn corpus_unmatched_brackets() {
+    let Ok(root) = std::env::var("RAINBOW_CORPUS") else { return };
+    let _mock = MockHost::install();
+    let settings = crate::settings::Settings::load();
+    let mut files = Vec::new();
+    let mut dirs = vec![std::path::PathBuf::from(root)];
+    while let Some(d) = dirs.pop() {
+        for e in std::fs::read_dir(d).unwrap().flatten() {
+            let p = e.path();
+            let name = p.file_name().unwrap().to_string_lossy().to_string();
+            if p.is_dir() { if !name.starts_with('.') && name != "target" && name != "node_modules" { dirs.push(p); } }
+            else if ["rs", "kt", "java", "ts", "tsx", "js", "py", "go", "swift", "php", "rb", "c", "cpp", "h"].iter().any(|x| name.ends_with(&format!(".{x}"))) { files.push(p); }
+        }
+    }
+    let (mut bad, mut total, mut slow) = (0, 0, Vec::new());
+    for p in &files {
+        let Ok(text) = std::fs::read_to_string(p) else { continue };
+        let path = p.to_string_lossy();
+        let t = std::time::Instant::now();
+        let s = scanner::scan(&text, &Lang::for_path(&path), settings.skip);
+        let run = scanner::scan_brackets_range(&s, settings.kinds_for(&path), 0, text.len(), 0, &[], true);
+        slow.push((t.elapsed(), path.to_string()));
+        total += 1;
+        let un: Vec<_> = run.brackets.iter().filter(|b| b.partner.is_none() && !b.outside && matches!(b.ch, '(' | ')' | '[' | ']' | '{' | '}')).collect();
+        if !un.is_empty() {
+            bad += 1;
+            for b in un.iter().take(3) { let line = text.lines().nth(b.range.start.line as usize).unwrap_or(""); println!("  at {}:{} {:?}", b.range.start.line + 1, b.range.start.character, line.trim().chars().take(120).collect::<String>()); }
+            let b = un[0];
+            let line = text.lines().nth(b.range.start.line as usize).unwrap_or("");
+            println!("UNMATCHED {} x{} {}:{} {:?}", path, un.len(), b.range.start.line + 1, b.range.start.character, line.trim().chars().take(100).collect::<String>());
+        }
+    }
+    slow.sort();
+    for (d, p) in slow.iter().rev().take(3) { println!("SLOW {d:?} {p}"); }
+    println!("files {total}, with unmatched {bad}");
+}

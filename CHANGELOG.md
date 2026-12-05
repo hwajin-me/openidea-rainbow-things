@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.12.10
+- JSX/TSX: closing tags `</x>`, `{a}/{b}` text and `} />` no longer start regex literals that swallowed the rest of the line (every bracket after them was mismatched); a regex literal must close on its own line.
+- Kotlin/Scala/Python: a triple-quoted string ending in extra quotes (`""""x""""`) closes at the last three.
+- New ignored test `corpus_unmatched_brackets` (`RAINBOW_CORPUS=<dir>`) scans a real repository and reports mismatched brackets; tuwunel (1,975 files) now has none.
+
 ## 0.12.9
 - Settings are read from the host at most every 2 s during scans (dozens of host calls each) instead of on every edit; settings-changed and scope commands still reload at once, and a settings change no longer drops the active scope highlight/restrain mode.
 - Huge files: after an edit, line offsets before the first change are reused; only the rest of the text is searched for line breaks.

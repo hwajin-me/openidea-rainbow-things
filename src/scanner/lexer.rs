@@ -233,7 +233,10 @@ impl Lexer {
         } else if ch == q.delimiter && (!q.triple || starts_with_three(bytes, i, ch)) {
             self.mode = Mode::Code;
             if q.triple {
-                self.start_tail(3, skip.strings);
+                // `""""a""""`: extra quotes belong to the content, so the
+                // string closes with the last three of the run.
+                let run = bytes[i..].iter().take_while(|&&b| b == ch).count();
+                self.start_tail(run.max(3), skip.strings);
                 return Step::Again;
             }
             return hide(skip.strings);
@@ -415,7 +418,14 @@ fn digit_separator(bytes: &[u8], i: usize) -> bool {
 /// A `/` that starts a regular expression rather than dividing: at the start
 /// of an expression (after an operator or opening bracket, or `return`).
 fn regex_can_start(bytes: &[u8], i: usize) -> bool {
-    if matches!(bytes.get(i + 1), Some(b'/' | b'*')) {
+    // `//`, `/*`; JSX `</tag>`. (JSX `/>` follows a name, a quote or `}`,
+    // none of which start an expression.)
+    if matches!(bytes.get(i + 1), Some(b'/' | b'*')) || (i > 0 && bytes[i - 1] == b'<') {
+        return false;
+    }
+    // A regex literal never spans lines: without a closing `/` on this
+    // line, the `/` divides (or is JSX text).
+    if !bytes[i + 1..].iter().take_while(|&&b| b != b'\n').any(|&b| b == b'/') {
         return false;
     }
     let mut k = i;
@@ -426,7 +436,9 @@ fn regex_can_start(bytes: &[u8], i: usize) -> bool {
         return true;
     }
     let prev = bytes[k - 1];
-    if b"(,=:[!&|?{};+-*%<>~^".contains(&prev) {
+    // Not after `}`: that is JSX text (`{a}/{b}`) far more often than a
+    // regex after a block.
+    if b"(,=:[!&|?{;+-*%<>~^".contains(&prev) {
         return true;
     }
     let end = k;
