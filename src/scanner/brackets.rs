@@ -202,6 +202,22 @@ pub(crate) fn scan_brackets_range(
     scan_brackets_from(s, kinds, from..to, Position::new(line0, 0), open, keep)
 }
 
+/// A 256-entry membership table for `bytes`.
+const fn byte_set(bytes: &[u8]) -> [bool; 256] {
+    let mut t = [false; 256];
+    let mut k = 0;
+    while k < bytes.len() {
+        t[bytes[k] as usize] = true;
+        k += 1;
+    }
+    t
+}
+
+/// Bytes that matter when only the open stack is tracked (huge-file index).
+static INDEX_BYTES: [bool; 256] = byte_set(b"()[]{}<>;");
+/// Bytes that matter when brackets, arrows and closures are collected.
+static KEEP_BYTES: [bool; 256] = byte_set(b"()[]{}<>;|f");
+
 /// Continue a bracket scan at a UTF-8 boundary, including inside a long line.
 pub(crate) fn scan_brackets_from(s: &Scanned, kinds: Kinds, span: std::ops::Range<usize>, position: Position, open: &[Open], keep: bool) -> BracketRun {
     let (from, to) = (span.start, span.end);
@@ -215,7 +231,12 @@ pub(crate) fn scan_brackets_from(s: &Scanned, kinds: Kinds, span: std::ops::Rang
     let mut pipe_close: Option<(usize, usize)> = None;
     // (opener, index in out; None when it opened before `from` or is not kept, line, col)
     let mut stack: Vec<(char, Option<usize>, u32, u32)> = open.iter().map(|o| (o.ch, None, o.line, o.col)).collect();
+    // Only these bytes can change anything; the rest are skipped at once.
+    let interesting = if keep { &KEEP_BYTES } else { &INDEX_BYTES };
     for i in from..to.min(bytes.len()) {
+        if !interesting[bytes[i] as usize] {
+            continue;
+        }
         let ch = bytes[i] as char;
         if keep && kinds.pipes && bytes[i] == b'|' && s.code.get(i) {
             if let Some((at, d)) = pipe_close.filter(|(at, _)| *at == i) {

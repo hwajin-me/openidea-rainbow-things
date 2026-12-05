@@ -173,3 +173,20 @@ fn corpus_unmatched_brackets() {
     for (d, p) in slow.iter().rev().take(3) { println!("SLOW {d:?} {p}"); }
     println!("files {total}, with unmatched {bad}");
 }
+
+#[test]
+#[ignore]
+fn bench_index_throughput() {
+    let _mock = MockHost::install();
+    let settings = crate::settings::Settings::load();
+    let text = "fn f(a: u8) {\n    let x = [(a + 1)]; // c\n    let s = \"str\";\n}\n".repeat(400_000);
+    let lang = Lang::for_path("a.rs");
+    let t = std::time::Instant::now();
+    let s = scanner::scan(&text, &lang, settings.skip);
+    let lex = t.elapsed();
+    let t = std::time::Instant::now();
+    let run = scanner::scan_brackets_range(&s, settings.kinds, 0, text.len(), 0, &[], false);
+    let br = t.elapsed();
+    let mb = text.len() as f64 / 1e6;
+    eprintln!("{mb:.0} MB: lex {lex:?} ({:.0} MB/s), brackets {br:?} ({:.0} MB/s), open {}", mb / lex.as_secs_f64(), mb / br.as_secs_f64(), run.stack.len());
+}

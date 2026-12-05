@@ -217,16 +217,32 @@ impl Bits {
         b
     }
 
+    #[cfg(test)]
+    pub(crate) fn clear_for_test(&mut self, from: usize, to: usize) {
+        self.clear(from, to);
+    }
+
     /// Test whether a byte offset is code.
     #[inline]
     pub(crate) fn get(&self, i: usize) -> bool {
         self.0[i >> 6] >> (i & 63) & 1 == 1
     }
 
+    /// Clear bits `from..to`, a whole word at a time where possible.
     fn clear(&mut self, from: usize, to: usize) {
-        for i in from..to {
-            self.0[i >> 6] &= !(1u64 << (i & 63));
+        if from >= to {
+            return;
         }
+        let (fw, tw) = (from >> 6, (to - 1) >> 6);
+        let low = u64::MAX << (from & 63);
+        let high = u64::MAX >> (63 - ((to - 1) & 63));
+        if fw == tw {
+            self.0[fw] &= !(low & high);
+            return;
+        }
+        self.0[fw] &= !low;
+        self.0[fw + 1..tw].fill(0);
+        self.0[tw] &= !high;
     }
 }
 

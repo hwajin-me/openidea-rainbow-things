@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.12.14
+- Faster bracket scanning: bytes that cannot be brackets, arrows or closures are skipped through a lookup table (huge-file indexing ~240 → ~400 MB/s; the 2M-line benchmark uses ~30% less CPU).
+- Comments and strings are marked 64 bytes at a time instead of byte by byte.
+- New ignored benchmark `bench_index_throughput`.
+
 ## 0.12.13
 - Huge and large files color 600 lines on each side of the caret (was 300). The host does not ask plugins for colors on files over about 5 MB and reports no scrolling, so this range follows the caret.
 - When the range holds more than the host's 10,000 decorations per file, it is narrowed evenly around the caret instead of being cut off below some line.

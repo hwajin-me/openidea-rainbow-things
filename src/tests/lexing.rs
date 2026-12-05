@@ -105,3 +105,14 @@ fn comparisons_do_not_shift_later_depths() {
     assert!(lexed_brackets("a.ts", "const m: Map<string, Array<{ a: number }>> = new Map();").iter().any(|b| b.0 == '<' && b.2));
     assert!(lexed_brackets("a.rs", "impl<T> Foo<T> { fn f(&self) {} }").iter().filter(|b| b.0 == '<').all(|b| b.2));
 }
+
+#[test]
+fn bit_ranges_clear_exactly() {
+    for (from, to) in [(0, 0), (0, 1), (3, 64), (63, 65), (5, 200), (64, 128), (100, 101), (0, 256)] {
+        let mut b = scanner::Bits::ones(256);
+        b.clear_for_test(from, to);
+        for i in 0..256 {
+            assert_eq!(b.get(i), !(from..to).contains(&i), "{from}..{to} at {i}");
+        }
+    }
+}
