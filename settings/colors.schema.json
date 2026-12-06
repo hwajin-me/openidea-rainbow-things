@@ -3,7 +3,7 @@
     "customColors": {
       "type": "string",
       "title": "Custom colors",
-      "description": "Comma-separated #rrggbb colors used when a palette is 'custom', e.g.",
+      "description": "Comma-separated #rrggbb colors used when a palette is 'custom', e.g. #ff0000, #00ff00, #0000ff.",
       "default": "",
       "group": "1. Palette"
     },
@@ -28,7 +28,7 @@
     "generatorHue": {
       "type": "string",
       "title": "Generated palette hue",
-      "description": "How levels past the palette are colored.",
+      "description": "How levels past the palette are colored. palette: reuse the palette's own colors (calm). Others: generate colors in that hue; random mixes all.",
       "default": "palette",
       "enum": [
         "palette",
@@ -55,12 +55,13 @@
         "dark",
         "random"
       ],
-      "group": "2. Generator"
+      "group": "2. Generator",
+      "description": "Brightness of generated colors: auto follows the theme; bright, light and dark force it; random varies it."
     },
     "bracketsPalette": {
       "type": "string",
       "title": "Bracket palette",
-      "description": "'inherit' uses the main palette.",
+      "description": "Colors for brackets. inherit uses the main palette.",
       "default": "inherit",
       "enum": [
         "inherit",
@@ -97,7 +98,7 @@
     "indentsPalette": {
       "type": "string",
       "title": "Indent palette",
-      "description": "'inherit' uses the main palette.",
+      "description": "Colors for indentation. inherit uses the main palette.",
       "default": "inherit",
       "enum": [
         "inherit",
@@ -135,7 +136,7 @@
     "variablesPalette": {
       "type": "string",
       "title": "Variable palette",
-      "description": "'variables' (default) uses hues distinct from bracket palettes.",
+      "description": "Colors for variables. variables (default) uses hues distinct from the bracket palettes; inherit uses the main palette.",
       "default": "variables",
       "enum": [
         "inherit",

@@ -4,7 +4,8 @@
       "type": "string",
       "title": "Tag name file extensions",
       "default": "html,htm,xml,xhtml,svg,vue,svelte,jsx,tsx,xaml,axaml,plist",
-      "group": "1. HTML / XML tags"
+      "group": "1. HTML / XML tags",
+      "description": "File extensions where HTML/XML tag names are colored, comma-separated (e.g. html,xml,vue)."
     },
     "tagNameBackgroundOpacity": {
       "type": "number",
@@ -32,7 +33,7 @@
     "maxFileSize": {
       "type": "integer",
       "title": "Maximum file size (characters)",
-      "description": "Larger files are left uncolored.",
+      "description": "Files with more characters than this are left uncolored.",
       "default": 50000000,
       "minimum": 1000,
       "maximum": 200000000,

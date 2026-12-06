@@ -29,7 +29,7 @@
     "palette": {
       "type": "string",
       "title": "Color palette",
-      "description": "Main palette.",
+      "description": "Main colors for brackets, indents and variables. Per-feature palettes can override it (Colors page).",
       "default": "jetbrains",
       "enum": [
         "classic",
@@ -99,7 +99,7 @@
     "caretMatch": {
       "type": "boolean",
       "title": "Highlight bracket pair at caret",
-      "description": "Highlight the bracket pair at the caret.",
+      "description": "Highlight the bracket pair next to the caret.",
       "default": true,
       "group": "2. Features"
     },

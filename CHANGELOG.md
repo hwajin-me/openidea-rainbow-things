@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.12.35
+
+- Settings: descriptions that were cut at the first period are whole again (Skip first-level brackets, Fallback bracket background, Custom colors, Indent style, Variable color mode, Variable backgrounds, Arrow tokens), and settings without a description now have one (tag name extensions, scope and block strengths, generated luminosity). Enum values and units are explained in the text.
+
 ## 0.12.34
 
 - Fixed a hang on a long line with a non-ASCII character (a minified file with a `©`): every word's column was counted from the line start again. Columns now count on from the previous word.

@@ -3,7 +3,7 @@
     "variablesColorMode": {
       "type": "string",
       "title": "Variable color mode",
-      "description": "'distinct'.",
+      "description": "distinct: every name in a file gets its own slightly different hue, so neighbors are told apart. palette: names are hashed into the variable palette.",
       "default": "distinct",
       "enum": [
         "distinct",
@@ -39,7 +39,7 @@
     "variablesBackgroundMode": {
       "type": "string",
       "title": "Variable backgrounds",
-      "description": "none.",
+      "description": "none: text colors only. selected: also tint every occurrence of the variable under the caret. all: tint every variable's background instead of coloring its text.",
       "enum": [
         "none",
         "selected",
@@ -51,7 +51,7 @@
     "variablesBackground": {
       "type": "boolean",
       "title": "Variables as background (old)",
-      "description": "Replaced by Variable backgrounds.",
+      "description": "Deprecated: use Variable backgrounds instead.",
       "default": false,
       "group": "1. Coloring"
     },
@@ -111,7 +111,7 @@
     "variablesAvoidColors": {
       "type": "string",
       "title": "Colors variables avoid",
-      "description": "Comma-separated theme colors (keywords, functions, strings, numbers).",
+      "description": "Theme colors (keywords, functions, strings, numbers) that variable colors keep away from. Comma-separated #rrggbb.",
       "default": "#cf8e6d, #56a8f5, #6aab73, #2aacb8",
       "group": "4. Avoid colors"
     },

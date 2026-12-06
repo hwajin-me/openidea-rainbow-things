@@ -37,7 +37,7 @@
     "indentStyle": {
       "type": "string",
       "title": "Indent style",
-      "description": "'line'.",
+      "description": "line: a thin colored guide at each level. block: fill each level with its color.",
       "default": "block",
       "enum": [
         "line",
@@ -48,7 +48,7 @@
     "indentOpacity": {
       "type": "integer",
       "title": "Indent rainbow opacity",
-      "description": "Opacity (%) of indent tints or guides.",
+      "description": "Opacity (%) of indent tints or guides. 0 = use the preset's value; any other value wins.",
       "default": 0,
       "minimum": 0,
       "maximum": 100,
@@ -68,7 +68,7 @@
       "minimum": 0,
       "maximum": 100,
       "group": "2. Look",
-      "description": "Opacity (%) of the caret's indent guide."
+      "description": "Opacity (%) of the caret block's guide. 0 = use the preset's value."
     },
     "indentWidthAuto": {
       "type": "boolean",
@@ -110,7 +110,7 @@
     "indentErrorOpacity": {
       "type": "integer",
       "title": "Wrong-indent opacity",
-      "description": "Opacity (%) of wrong-indent highlights.",
+      "description": "Opacity (%) of broken-indentation highlights. 0 = same as indent opacity, at least 40.",
       "default": 0,
       "minimum": 0,
       "maximum": 100,

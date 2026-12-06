@@ -31,7 +31,7 @@
     "angleBracketsMode": {
       "type": "string",
       "title": "Angle bracket detection",
-      "description": "'generics' colors only type-parameter lists like Vec<T>.",
+      "description": "generics: color only type-parameter lists like Vec<T>. all: every < > pair, including comparisons that look like pairs.",
       "default": "generics",
       "enum": [
         "generics",
@@ -42,14 +42,14 @@
     "bracketDepthPerKind": {
       "type": "boolean",
       "title": "Count depth per bracket kind",
-      "description": "Like Rainbow Brackets.",
+      "description": "Each kind counts its own nesting, so #[derive(...)] colors [ and ( alike. Off: one shared depth across all kinds.",
       "default": true,
       "group": "1. Kinds"
     },
     "bracketsSkipFirstLevel": {
       "type": "boolean",
       "title": "Skip first-level brackets",
-      "description": "Leave the outermost brackets uncolored (Rainbow Brackets.",
+      "description": "Leave the outermost brackets uncolored, as in Rainbow Brackets' 'Do not color the first level'.",
       "default": false,
       "group": "1. Kinds"
     },
@@ -63,7 +63,7 @@
     "arrowTokens": {
       "type": "string",
       "title": "Arrow tokens",
-      "description": "auto picks by language.",
+      "description": "auto picks by language (=> for JS/TS/C#/Rust/PHP, -> for Java/Kotlin). Or list tokens for every language, e.g. =>, ->.",
       "default": "auto",
       "group": "2. Arrows & lambdas"
     },
@@ -95,14 +95,14 @@
     "bracketBackgroundExtensions": {
       "type": "string",
       "title": "Bracket background tint in",
-      "description": "Extensions whose brackets also get a tint (language servers recolor bracket text).",
+      "description": "File extensions whose brackets also get a background tint, comma-separated; * = all. Useful where a language server recolors bracket text.",
       "default": "*",
       "group": "3. Backgrounds"
     },
     "fallbackBackgroundOpacity": {
       "type": "integer",
       "title": "Fallback bracket background %",
-      "description": "Languages the editor has no syntax tree for (e.g.",
+      "description": "Languages without a syntax tree (e.g. TOML) cannot take text colors; their brackets get a background tint of this strength instead. 0 = off.",
       "default": 0,
       "minimum": 0,
       "maximum": 100,
