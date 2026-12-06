@@ -421,7 +421,7 @@ impl RainbowThings {
     /// Ranges caret-set fills go around: the caret set's backgrounds so far
     /// (selected variables), the caret pair and the static tints in text on
     /// lines `lo..=hi`; sorted.
-    fn caret_holes(settings: &Settings, state: &FileState, caret_items: &[StyledDecoration], (lo, hi): (u32, u32)) -> Vec<Range> {
+    fn caret_holes(settings: &Settings, state: &FileState, caret_items: &[StyledDecoration], (lo, hi): (u32, u32), forced: bool) -> Vec<Range> {
         let mut v = ranges_of(caret_items);
         if settings.match_caret && let Some(c) = state.caret {
             let pair = [Some(c), state.brackets.get(c).and_then(|b| b.partner)];
@@ -431,7 +431,11 @@ impl RainbowThings {
         v.extend(state.backgrounds[from..].iter().take_while(|d| d.range.start.line <= hi).map(|d| d.range));
         let from = state.doc_words.partition_point(|(r, _)| r.start.line < lo);
         v.extend(state.doc_words[from..].iter().take_while(|(r, _)| r.start.line <= hi).map(|(r, _)| *r));
-        if settings.bracket_bg_opacity > 0 || settings.fallback_opacity > 0 || state.huge.is_some() {
+        if forced {
+            let from = state.words.partition_point(|(r, _)| r.start.line < lo);
+            v.extend(state.words[from..].iter().take_while(|(r, _)| r.start.line <= hi).map(|(r, _)| *r));
+        }
+        if settings.bracket_bg_opacity > 0 || settings.fallback_opacity > 0 || forced || state.huge.is_some() {
             let from = state.brackets.partition_point(|b| b.range.start.line < lo);
             v.extend(state.brackets[from..].iter().take_while(|b| b.range.start.line <= hi).filter(|b| settings.colored(b)).map(|b| b.range));
             let from = state.arrows.partition_point(|(r, _)| r.start.line < lo);
@@ -476,43 +480,62 @@ impl RainbowThings {
     }
 
     /// Items that follow the caret: its bracket pair and the scope around it.
-    pub(crate) fn caret_items(settings: &Settings, state: &FileState) -> Vec<StyledDecoration> {
+    pub(crate) fn caret_items(settings: &Settings, state: &FileState, forced: bool) -> Vec<StyledDecoration> {
         let mut items = Vec::new();
         Self::current_indent_items(settings, state, &mut items);
         let guides = items.len();
         Self::selected_var_items(settings, state, &mut items);
-        if !settings.brackets {
+        if !settings.brackets && !settings.scope {
             return items;
         }
         // Bars and fills only on the lines around the caret.
         let lines = state.caret_pos.map_or((0, u32::MAX), |(l, _)| window_around(l));
-        let scope = state.scope.filter(|_| settings.scope).and_then(|o| {
+        let bracket_scope = state.scope.filter(|_| settings.scope && settings.brackets).and_then(|o| {
             let b = state.brackets.get(o)?;
-            Some((o, b, b.partner.and_then(|p| state.brackets.get(p))?))
+            let close = b.partner.and_then(|p| state.brackets.get(p))?;
+            Some((b.range, close.range, settings.bracket_color(b), Some((o, b))))
         });
+        let tag_scope = state.tag_scope.filter(|_| settings.scope).and_then(|i| {
+            let tp = state.tag_pairs.get(i)?;
+            let c = color_for_depth(&settings.bracket_palette, settings.colors, tp.depth).to_owned();
+            Some((tp.open, tp.close, c, None))
+        });
+        // Pick the innermost enclosing scope between brackets and paired tags.
+        let scope = match (bracket_scope, tag_scope) {
+            (Some(b), Some(t)) => {
+                if t.0.start > b.0.start || (t.0.start == b.0.start && t.1.end < b.1.end) {
+                    Some(t)
+                } else {
+                    Some(b)
+                }
+            }
+            (Some(b), None) => Some(b),
+            (None, Some(t)) => Some(t),
+            (None, None) => None,
+        };
         // Fills go around the selected variables, the caret pair and the
         // static tints in text; the scope (inside the current block) wins
         // over the block fill, so no cell gets two fill layers.
-        let fills = settings.block_fill == Reach::Caret || scope.is_some() && settings.scope_fill;
-        let mut holes = if fills { Self::caret_holes(settings, state, &items[guides..], lines) } else { Vec::new() };
+        let fills = (settings.brackets && settings.block_fill == Reach::Caret) || scope.is_some() && settings.scope_fill;
+        let mut holes = if fills { Self::caret_holes(settings, state, &items[guides..], lines, forced) } else { Vec::new() };
         let mut scope_fill = Vec::new();
-        if let Some((_, b, close)) = scope.filter(|_| settings.scope_fill) {
-            let color = settings.bracket_color(b);
-            Self::fill_item(state, b.range, close.range, &color, settings.scope_opacity, lines, &holes, &mut scope_fill);
+        if let Some((open_r, close_r, color, _)) = scope.as_ref().filter(|_| settings.scope_fill) {
+            Self::fill_item(state, *open_r, *close_r, color, settings.scope_opacity, lines, &holes, &mut scope_fill);
             if settings.block_fill == Reach::Caret {
                 holes.extend(scope_fill.iter().map(|i| i.range));
                 holes.sort_unstable_by_key(|r| r.start);
             }
         }
-        Self::current_block_items(settings, state, &holes, &mut items);
+        if settings.brackets {
+            Self::current_block_items(settings, state, &holes, &mut items);
+        }
         items.extend(scope_fill);
-        if let Some((o, b, close)) = scope {
-            let color = settings.bracket_color(b);
+        if let Some((open_r, close_r, color, bracket_info)) = scope {
             // Indent fills already show the caret's blocks: a border bar on top
             // would paint one darker cell at their left.
             if settings.scope_border && !(settings.indents && settings.indent_selected) {
-                Self::border_items(state, b.range, close.range, &color, settings.scope_border_strength, true, lines, &mut items);
-                if settings.scope_border_outer > 0 {
+                Self::border_items(state, open_r, close_r, &color, settings.scope_border_strength, true, lines, &mut items);
+                if settings.scope_border_outer > 0 && let Some((o, b)) = bracket_info {
                     // The enclosing scopes' lines, fainter, nearest first.
                     let mut parent = b.scope_parent;
                     for _ in 0..4 {
@@ -529,21 +552,29 @@ impl RainbowThings {
                 }
             }
             if settings.scope_restrain {
-                // Dim everything outside the scope, like Rainbow Brackets' restrain.
+                // Dim everything outside the scope, and mark the scope's own
+                // delimiters with `highlight` (like openidea-scope-highlight).
                 let fg = with_alpha(&settings.scope_restrain_color, settings.scope_restrain_strength);
                 let last = state.line_count().saturating_sub(1);
                 let end = openidea_plugin::Position::new(last, state.line_info(last).map_or(0, |l| l.2));
                 let zero = openidea_plugin::Position::new(0, 0);
-                for r in [Range { start: zero, end: b.range.start }, Range { start: close.range.end, end }] {
+                for r in [Range { start: zero, end: open_r.start }, Range { start: close_r.end, end }] {
                     if r.start != r.end {
                         let mut item = deco(r, Some(fg.clone()), None);
                         item.style = "muted".into();
                         items.push(item);
                     }
                 }
+                for r in [open_r, close_r] {
+                    if r.start != r.end {
+                        let mut item = deco(r, None, None);
+                        item.style = "highlight".into();
+                        items.push(item);
+                    }
+                }
             }
         }
-        if let Some(c) = state.caret.filter(|_| settings.match_caret) {
+        if settings.brackets && let Some(c) = state.caret.filter(|_| settings.match_caret) {
             Self::pair_items(settings, state, c, &mut items);
         }
         // The current indent guide and border bars can share a cell: keep

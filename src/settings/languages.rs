@@ -15,7 +15,7 @@ pub(super) fn language_extensions(name: String) -> Vec<String> {
         "c" => &["c", "h"],
         "ruby" => &["rb"],
         "yaml" => &["yml", "yaml"],
-        "markdown" => &["md"],
+        "markdown" => &["md", "markdown", "mdx"],
         "html" => &["html", "htm"],
         "shell" | "bash" => &["sh", "bash", "zsh"],
         "scala" => &["scala", "sc"],

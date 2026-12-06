@@ -70,7 +70,10 @@ impl RainbowThings {
                     }
                 }
                 Event::DocumentChanged(change) => {
-                    let path = Self::resolve(change.project.as_deref(), &change.path);
+                    let editor_path = ctx.editor().map(|e| e.path());
+                    let fallback_root = ctx.project().and_then(|p| p.root().ok());
+                    let root = change.project.as_deref().or(fallback_root.as_deref());
+                    let Some(path) = Self::resolve(root, &change.path, editor_path.as_deref()) else { continue };
                     // Only open editors: a background change (checkout,
                     // refactoring) must not leave state for unopened files.
                     let is_open = |open: &mut Option<Vec<String>>| {
@@ -78,6 +81,11 @@ impl RainbowThings {
                             .contains(&path)
                     };
                     if self.files.contains_key(&path) || is_open(&mut open) {
+                        if self.current_settings().scope_clear_on_edit && self.scope_modes.remove(&path).is_some()
+                            && let Some(st) = self.files.get_mut(&path)
+                        {
+                            st.caret_published = None;
+                        }
                         self.render(&path);
                     }
                 }
@@ -124,6 +132,7 @@ impl RainbowThings {
                     let prefix = format!("{}/", root.trim_end_matches('/'));
                     self.files.retain(|p, _| !p.starts_with(&prefix));
                     self.marked.retain(|p| !p.starts_with(&prefix));
+                    self.scope_modes.retain(|p, _| !p.starts_with(&prefix));
                 }
                 _ => {}
             }

@@ -46,7 +46,7 @@ fn indents_are_styled_backgrounds() {
     let s = styled(&mock, &path);
     assert_eq!(s.len(), 1);
     let bg = s[0].colors.as_ref().and_then(|c| c.background.clone());
-    assert_eq!(bg, Some(with_alpha(&default_palette()[0], 25)));
+    assert_eq!(bg, Some(with_alpha(&resolve("indent-rainbow-pastel", "")[0], 15)));
 }
 
 #[test]

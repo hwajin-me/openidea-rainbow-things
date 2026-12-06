@@ -1,6 +1,6 @@
 id = "hwajin.rainbow-things"
 name = "Rainbow Things"
-version = "0.12.35"
+version = "0.13.0"
 description = "Rainbow indentation guides, bracket colorization and variable highlighting."
 authors = ["hwajin.lee"]
 license = "MIT"
@@ -29,10 +29,12 @@ title = "Rainbow Things: Open Preview"
 [[contributes.commands]]
 id = "scope-highlight"
 title = "Rainbow Things: Highlight Current Scope (toggle)"
+when = "editorFocus"
 
 [[contributes.commands]]
 id = "scope-restrain"
 title = "Rainbow Things: Dim Outside Current Scope (toggle)"
+when = "editorFocus"
 
 [[contributes.commands]]
 id = "scope-clear"
@@ -41,6 +43,10 @@ title = "Rainbow Things: Clear Scope Highlight"
 [[contributes.commands]]
 id = "palettes"
 title = "Rainbow Things: List Palettes"
+
+[[contributes.commands]]
+id = "reset-defaults"
+title = "Rainbow Things: Reset to Defaults"
 
 # Text colors of brackets and identifiers for every language the editor parses.
 [[contributes.providers]]
@@ -54,6 +60,10 @@ title = "Rainbow Things"
 id = "overview"
 title = "Overview"
 schema = "settings/overview.schema.json"
+
+[[contributes.settings.pages.actions]]
+title = "Reset to Defaults"
+command = "reset-defaults"
 
 [[contributes.settings.pages]]
 id = "colors"

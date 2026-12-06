@@ -45,6 +45,7 @@ fn caret_pair_is_inverted() {
 fn scope_around_caret_gets_background() {
     let (mock, mut plugin) = install_and_activate();
     mock.set_setting("caretMatch", "false");
+    mock.set_setting("scopeStyle", "\"highlight\"");
     let path = open(&mock, &mut plugin, "a.rs", "f(a, [b, c])");
     caret(&mock, &mut plugin, &path, 0, 7);
     let s = styled(&mock, &path);
@@ -90,6 +91,7 @@ fn scope_styles_border_and_restrain() {
 fn scope_follows_edits() {
     let (mock, mut plugin) = install_and_activate();
     mock.set_setting("caretMatch", "false");
+    mock.set_setting("scopeStyle", "\"highlight\"");
     let path = open(&mock, &mut plugin, "a.rs", "f(a, [b])");
     caret(&mock, &mut plugin, &path, 0, 7);
     mock.open_editor(&path, "rust", "(z) f(a, [b])", &[]);
@@ -141,5 +143,60 @@ fn caret_match_can_be_disabled() {
     let path = open(&mock, &mut plugin, "a.rs", "f(x)");
     caret(&mock, &mut plugin, &path, 0, 1);
     assert!(styled(&mock, &path).is_empty());
+}
+
+#[test]
+fn tag_scope_highlight_and_restrain_for_html_and_jsx() {
+    let (mock, mut plugin) = install_and_activate();
+    mock.set_setting("caretMatch", "false");
+    mock.set_setting("indents", "false");
+    let path = open(&mock, &mut plugin, "a.tsx", "<div><span>hi {foo(1)}</span></div>");
+    // Caret on `hi` inside `<span>` (outside `{...}`): innermost scope is `<span>...</span>`.
+    caret(&mock, &mut plugin, &path, 0, 12);
+    plugin.run_command("scope-restrain", &mock.invocation(), None).unwrap();
+    let items = all_styled(&mock, &path);
+    let muted: Vec<_> = items.iter().filter(|i| i.style == "muted").collect();
+    let hi: Vec<_> = items.iter().filter(|i| i.style == "highlight").collect();
+    assert_eq!(muted.len(), 2, "before <span> and after </span> dimmed: {items:?}");
+    assert_eq!(muted[0].range.end.character, 5, "<div> before <span>");
+    assert_eq!(muted[1].range.start.character, 29, "</div> after </span>");
+    assert_eq!(hi.len(), 2, "opening and closing tag highlighted: {items:?}");
+    assert_eq!((hi[0].range.start.character, hi[0].range.end.character), (5, 11));
+    assert_eq!((hi[1].range.start.character, hi[1].range.end.character), (22, 29));
+
+    // Caret inside `foo(1)`: innermost scope is `(1)` rather than `<span>`.
+    caret(&mock, &mut plugin, &path, 0, 19);
+    let hi: Vec<_> = all_styled(&mock, &path).into_iter().filter(|i| i.style == "highlight").collect();
+    assert_eq!(hi.len(), 2);
+    assert_eq!((hi[0].range.start.character, hi[1].range.start.character), (18, 20));
+}
+
+#[test]
+fn scope_commands_are_independent_per_file_and_clear_on_edit() {
+    let (mock, mut plugin) = install_and_activate();
+    mock.set_setting("caretMatch", "false");
+    mock.set_setting("indents", "false");
+    mock.set_setting("scopeClearOnEdit", "true");
+    let a = open(&mock, &mut plugin, "a.rs", "fn a() {\n    let x = 1;\n}\n");
+    let b = open(&mock, &mut plugin, "b.rs", "fn b() {\n    let y = 2;\n}\n");
+    caret(&mock, &mut plugin, &a, 1, 6);
+    caret(&mock, &mut plugin, &b, 1, 6);
+
+    // Focus file `a` and enable restrain: only `a` is dimmed, `b` stays clean.
+    mock.open_editor(&a, "rust", "fn a() {\n    let x = 1;\n}\n", &[]);
+    plugin.run_command("scope-restrain", &mock.invocation(), None).unwrap();
+    assert!(all_styled(&mock, &a).iter().any(|i| i.style == "muted"), "a is dimmed");
+    assert!(all_styled(&mock, &b).iter().all(|i| i.style != "muted"), "b stays independent");
+
+    // Editing `a` clears its command-toggled scope when scopeClearOnEdit is on.
+    plugin.handle_events(
+        &[Event::DocumentChanged(openidea_plugin::DocumentChanged {
+            path: "a.rs".to_string(),
+            project: Some(ROOT.to_string()),
+            ..Default::default()
+        })],
+        &mock.invocation(),
+    );
+    assert!(all_styled(&mock, &a).iter().all(|i| i.style != "muted"), "edit cleared a's scope");
 }
 

@@ -49,64 +49,91 @@ pub(crate) fn scan_indents(text: &str, indent_width: u32) -> Vec<IndentBlock> {
 /// blocks, like Indent Rainbow's "ignore lines starting with" (` * ` lines
 /// of doc comments are aligned by one space and would show as errors).
 pub(crate) fn scan_indents_from(text: &str, indent_width: u32, line0: u32, ignore: &[String]) -> Vec<IndentBlock> {
-    let mut out = Vec::new();
-    if indent_width == 0 {
-        return out;
+    if indent_width == 0 || text.is_empty() {
+        return Vec::new();
     }
+    let mut out = Vec::with_capacity(text.len() / 24);
     for (line_no, line) in text.split('\n').enumerate() {
+        let bytes = line.as_bytes();
+        // Single pass over leading spaces/tabs, tracking whether any tab appears.
+        let mut ws_len = 0usize;
+        let mut has_tab = false;
+        while ws_len < bytes.len() {
+            match bytes[ws_len] {
+                b' ' => ws_len += 1,
+                b'\t' => {
+                    has_tab = true;
+                    ws_len += 1;
+                }
+                _ => break,
+            }
+        }
+        if ws_len == 0 || ws_len == bytes.len() {
+            continue;
+        }
+        let rest_bytes = &bytes[ws_len..];
+        if rest_bytes.len() == 1 && rest_bytes[0] == b'\r' {
+            continue;
+        }
+        if !ignore.is_empty() {
+            let rest = &line[ws_len..];
+            if ignore.iter().any(|p| rest.starts_with(p.as_str())) {
+                continue;
+            }
+        }
         let line_no = line_no as u32 + line0;
-        // Leading spaces and tabs are ASCII, so bytes are columns here.
-        let rest = line.trim_start_matches([' ', '\t']);
-        if rest.is_empty() {
-            continue;
-        }
-        let ws = &line.as_bytes()[..line.len() - rest.len()];
-        // Blank (or whitespace-only) lines get no blocks.
-        if rest.trim_end_matches('\r').is_empty() {
-            continue;
-        }
-        if ignore.iter().any(|p| rest.starts_with(p.as_str())) {
+        if !has_tab {
+            // Spaces only (the common case): whole levels by arithmetic.
+            let n = ws_len as u32;
+            let full = n / indent_width;
+            for l in 0..full {
+                out.push(IndentBlock {
+                    range: Range { start: Position::new(line_no, l * indent_width), end: Position::new(line_no, (l + 1) * indent_width) },
+                    level: l as usize,
+                    partial: false,
+                });
+            }
+            let rem = n - full * indent_width;
+            if rem != 0 {
+                out.push(IndentBlock {
+                    range: Range { start: Position::new(line_no, full * indent_width), end: Position::new(line_no, n) },
+                    level: full as usize,
+                    partial: true,
+                });
+            }
             continue;
         }
         let mut level = 0usize;
         let mut run_start: Option<u32> = None;
         let mut run_len = 0u32;
-        let push = |out: &mut Vec<IndentBlock>, s: u32, e: u32, level: usize, partial: bool| {
-            out.push(IndentBlock {
-                range: Range { start: Position::new(line_no, s), end: Position::new(line_no, e) },
-                level,
-                partial,
-            });
-        };
-        if !ws.contains(&b'\t') {
-            // Spaces only (the common case): whole levels by arithmetic.
-            let n = ws.len() as u32;
-            let full = n / indent_width;
-            out.reserve(full as usize + 1);
-            for l in 0..full {
-                push(&mut out, l * indent_width, (l + 1) * indent_width, l as usize, false);
-            }
-            if !n.is_multiple_of(indent_width) {
-                push(&mut out, full * indent_width, n, full as usize, true);
-            }
-            continue;
-        }
-        for (i, &c) in ws.iter().enumerate() {
+        for (i, &c) in bytes[..ws_len].iter().enumerate() {
             let i = i as u32;
             if c == b'\t' {
                 if let Some(s) = run_start.take() {
-                    push(&mut out, s, i, level, true);
+                    out.push(IndentBlock {
+                        range: Range { start: Position::new(line_no, s), end: Position::new(line_no, i) },
+                        level,
+                        partial: true,
+                    });
                     level += 1;
                     run_len = 0;
                 }
-                push(&mut out, i, i + 1, level, false);
+                out.push(IndentBlock {
+                    range: Range { start: Position::new(line_no, i), end: Position::new(line_no, i + 1) },
+                    level,
+                    partial: false,
+                });
                 level += 1;
             } else {
                 run_start.get_or_insert(i);
                 run_len += 1;
                 if run_len == indent_width {
                     if let Some(start) = run_start.take() {
-                        push(&mut out, start, i + 1, level, false);
+                        out.push(IndentBlock {
+                            range: Range { start: Position::new(line_no, start), end: Position::new(line_no, i + 1) },
+                            level,
+                            partial: false,
+                        });
                     }
                     level += 1;
                     run_len = 0;
@@ -114,7 +141,11 @@ pub(crate) fn scan_indents_from(text: &str, indent_width: u32, line0: u32, ignor
             }
         }
         if let Some(s) = run_start {
-            push(&mut out, s, ws.len() as u32, level, true);
+            out.push(IndentBlock {
+                range: Range { start: Position::new(line_no, s), end: Position::new(line_no, ws_len as u32) },
+                level,
+                partial: true,
+            });
         }
     }
     out

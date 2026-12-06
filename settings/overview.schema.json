@@ -30,7 +30,7 @@
       "type": "string",
       "title": "Color palette",
       "description": "Main colors for brackets, indents and variables. Per-feature palettes can override it (Colors page).",
-      "default": "jetbrains",
+      "default": "rainbow-brackets",
       "enum": [
         "classic",
         "jetbrains",
@@ -49,6 +49,7 @@
         "catppuccin",
         "gruvbox",
         "indent-rainbow",
+        "indent-rainbow-pastel",
         "light",
         "soft",
         "soft-variables",
@@ -81,7 +82,7 @@
       "type": "string",
       "title": "Indent highlight",
       "description": "selected: the caret's block · related: every block around the caret · all: every line equally.",
-      "default": "selected",
+      "default": "all",
       "enum": [
         "selected",
         "related",
@@ -107,7 +108,7 @@
       "type": "boolean",
       "title": "Rainbow tag names",
       "description": "Color HTML/XML tag names by nesting depth with the bracket palette.",
-      "default": true,
+      "default": false,
       "group": "2. Features"
     }
   }

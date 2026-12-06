@@ -299,7 +299,11 @@ impl<'a> Cursor<'a> {
                 None => span,
             };
             // Char starts count one UTF-16 unit; 4-byte chars count two.
-            self.col += rest.iter().map(|&b| u32::from(b & 0xC0 != 0x80) + u32::from(b >= 0xF0)).sum::<u32>();
+            self.col += if rest.is_ascii() {
+                rest.len() as u32
+            } else {
+                rest.iter().map(|&b| u32::from(b & 0xC0 != 0x80) + u32::from(b >= 0xF0)).sum::<u32>()
+            };
             self.i = j;
         }
         Position::new(self.line, self.col)

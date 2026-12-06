@@ -87,6 +87,7 @@ fn angle_brackets_only_for_generics() {
 #[test]
 fn html_tag_names_follow_depth() {
     let (mock, mut plugin) = install_and_activate();
+    mock.set_setting("tagNames", "true");
     let path = open(&mock, &mut plugin, "a.html", "<div><span>x</span></div>");
     let m = marks(&mut plugin, &path, 1);
     let p = default_palette();
@@ -146,7 +147,8 @@ fn rainbow_brackets_cross_check() {
 
 #[test]
 fn fifteen_depths_get_distinct_colors() {
-    let (_mock, mut plugin) = install_and_activate();
+    let (mock, mut plugin) = install_and_activate();
+    mock.set_setting("colors", "15");
     plugin.settings = None;
     let s = plugin.settings();
     assert_eq!(s.colors, 15);

@@ -40,6 +40,10 @@ pub(super) struct FileState {
     pub(super) published_marked: bool,
     /// The opening bracket of the scope around the caret.
     pub(super) scope: Option<usize>,
+    /// Matched HTML/XML/JSX tag pairs (`<tag ...>` … `</tag>`), sorted by open.
+    pub(super) tag_pairs: Vec<scanner::TagPair>,
+    /// The innermost matched tag pair enclosing the caret.
+    pub(super) tag_scope: Option<usize>,
     /// Hash of the scanned text, to skip rescans of unchanged text.
     pub(super) text_hash: u64,
     /// Hash of the last published items, to skip identical publishes
@@ -214,11 +218,19 @@ pub(crate) fn item_estimate(text: &str, settings: &Settings, unit: u32) -> usize
 fn line_metrics(l: &str) -> (u32, bool, u32) {
     let l = l.strip_suffix('\r').unwrap_or(l);
     let b = l.as_bytes();
-    let lead = b.iter().take_while(|c| **c == b' ' || **c == b'\t').count();
-    let ascii = l.is_ascii();
-    let len = if ascii { b.len() } else { l.encode_utf16().count() };
-    let blank = if ascii { b[lead..].iter().all(u8::is_ascii_whitespace) } else { l.trim().is_empty() };
-    (lead as u32, blank, len as u32)
+    let mut lead = 0;
+    while lead < b.len() && (b[lead] == b' ' || b[lead] == b'\t') {
+        lead += 1;
+    }
+    let tail = &b[lead..];
+    if tail.is_ascii() {
+        let blank = tail.iter().all(u8::is_ascii_whitespace);
+        (lead as u32, blank, b.len() as u32)
+    } else {
+        let blank = l[lead..].trim().is_empty();
+        let len = lead + l[lead..].encode_utf16().count();
+        (lead as u32, blank, len as u32)
+    }
 }
 
 impl FileState {
@@ -321,9 +333,14 @@ impl RainbowThings {
         state.indents = Vec::new();
         state.blocks = Blocks::default();
         state.var_sel = SelWords::default();
+        state.tag_pairs = Vec::new();
+        state.tag_scope = None;
         let old_huge = state.huge.take();
         let ext = crate::settings::file_ext(path);
-        let disabled = text.len() > settings.max_file_chars || settings.disabled_ext.contains(&ext);
+        let prose = crate::settings::is_prose_ext(&ext);
+        let disabled = text.len() > settings.max_file_chars
+            || settings.disabled_ext.contains(&ext)
+            || crate::settings::is_ignore_ext(&ext);
         let indent_unit = |text: &str| settings.indent_auto.then(|| scanner::detect_indent(text)).flatten().unwrap_or(settings.indent_width);
         let mut unit = None;
         // Below the size limit, a text dense enough in items to build too
@@ -337,7 +354,13 @@ impl RainbowThings {
             item_estimate(text, &settings, u) > limit
         };
         let huge = text.len() > HUGE_BYTES || !disabled && text.len() > ITEM_BUDGET / MAX_COST_PER_BYTE && dense();
-        state.lines = if huge { Vec::new() } else { text.split('\n').map(line_metrics).collect() };
+        state.lines = if huge {
+            Vec::new()
+        } else {
+            let mut lines = Vec::with_capacity(text.len() / 32 + 1);
+            lines.extend(text.split('\n').map(line_metrics));
+            lines
+        };
         if disabled {
             state.caret = None;
             state.scope = None;
@@ -363,7 +386,15 @@ impl RainbowThings {
         let scanned = scanner::scan(text, &Lang::for_path(path), settings.skip);
         let mut arrows = Vec::new();
         if settings.brackets {
-            let run = scanner::scan_brackets_range(&scanned, settings.kinds_for(path), 0, text.len(), 0, &[], true);
+            let mut run = scanner::scan_brackets_range(&scanned, settings.kinds_for(path), 0, text.len(), 0, &[], true);
+            if prose {
+                // In Markdown/prose, `1)` or `:)` are not unmatched-bracket errors.
+                for b in &mut run.brackets {
+                    if b.partner.is_none() && !b.outside {
+                        b.ch = scanner::NOT_A_BRACKET;
+                    }
+                }
+            }
             arrows = arrow_words(&settings, &run.arrows);
             state.brackets = run.brackets;
         }
@@ -385,22 +416,37 @@ impl RainbowThings {
         if settings.indents {
             let unit = unit.unwrap_or_else(|| indent_unit(text));
             state.indents = scanner::scan_indents_from(text, unit, 0, &settings.indent_ignore);
+            if prose {
+                // Match Indent Rainbow's default: no broken-indent errors on Markdown lists.
+                state.indents.retain(|b| !b.partial);
+            }
         }
-        let tag_words: Vec<(Range, Rc<String>)> = if settings.brackets && settings.tags && settings.tag_extensions.contains(&ext) {
-            let mut colors = std::collections::HashMap::new();
-            scanner::scan_tags(text)
-                .into_iter()
-                .map(|t| {
-                    let color = color_for_depth(&settings.bracket_palette, settings.colors, t.depth);
-                    (t.range, colors.entry(color).or_insert_with(|| Rc::new(color.to_owned())).clone())
-                })
-                .collect()
+        let want_tags = settings.brackets && settings.tags && settings.tag_extensions.contains(&ext);
+        let want_tag_pairs = (settings.scope || self.scope_modes.contains_key(path)) && settings.tag_extensions.contains(&ext);
+        let tag_words: Vec<(Range, Rc<String>)> = if want_tags || want_tag_pairs {
+            let (tag_names, tag_pairs) = scanner::scan_tags_and_pairs_from(text, 0);
+            state.tag_pairs = tag_pairs;
+            if want_tags {
+                let mut colors = std::collections::HashMap::new();
+                tag_names
+                    .into_iter()
+                    .map(|t| {
+                        let color = color_for_depth(&settings.bracket_palette, settings.colors, t.depth);
+                        (t.range, colors.entry(color).or_insert_with(|| Rc::new(color.to_owned())).clone())
+                    })
+                    .collect()
+            } else {
+                Vec::new()
+            }
         } else {
             Vec::new()
         };
+        if let Some((l, c)) = state.caret_pos {
+            state.tag_scope = scanner::tag_scope_at(&state.tag_pairs, l, c);
+        }
         let tag_starts: std::collections::HashSet<(u32, u32), crate::words::FastHash> =
             tag_words.iter().map(|(r, _)| (r.start.line, r.start.character)).collect();
-        if settings.variables {
+        if settings.variables && !prose {
             let occ = scanner::words_with_docs(&scanned, 0, text.len(), 0, settings.var_docs);
             let colored = color_words(&settings, path, &occ, &tag_starts);
             Self::store_words(&settings, WordSinks { words: &mut state.words, doc_words: &mut state.doc_words, backgrounds: &mut state.backgrounds, var_sel: &mut state.var_sel }, &occ, colored);
@@ -459,6 +505,8 @@ impl RainbowThings {
         state.backgrounds.clear();
         state.blocks = Blocks::default();
         state.var_sel = SelWords::default();
+        state.tag_pairs.clear();
+        state.tag_scope = None;
         h.span = None;
         // Indexed: from the checkpoint just before the window to its end. A
         // few very long lines (a minified file is one line) can be too dense
@@ -485,6 +533,8 @@ impl RainbowThings {
             state.scope = None;
             return;
         }
+        let ext = crate::settings::file_ext(path);
+        let prose = crate::settings::is_prose_ext(&ext);
         let mut arrows = Vec::new();
         let mut window_seed = Vec::new();
         if settings.brackets {
@@ -497,17 +547,53 @@ impl RainbowThings {
                 if br.partner.is_none() && !br.outside && matches!(br.ch, '(' | '[' | '{' | '<') {
                     br.outside = !h.complete() || !h.unmatched.contains(&(br.range.start.line, br.range.start.character));
                 }
+                if prose && br.partner.is_none() && !br.outside {
+                    br.ch = scanner::NOT_A_BRACKET;
+                }
             }
             state.brackets = run.brackets;
             arrows = arrow_words(settings, &run.arrows);
         }
         if settings.indents {
             state.indents = scanner::scan_indents_from(&h.text[from..to], h.indent_unit, a, &settings.indent_ignore);
+            if prose {
+                state.indents.retain(|b| !b.partial);
+            }
         }
-        if settings.variables {
+        let want_tags = settings.brackets && settings.tags && settings.tag_extensions.contains(&ext);
+        let want_tag_pairs = settings.scope && settings.tag_extensions.contains(&ext);
+        let tag_words: Vec<(Range, Rc<String>)> = if want_tags || want_tag_pairs {
+            let (tag_names, tag_pairs) = scanner::scan_tags_and_pairs_from(&h.text[from..to], a);
+            state.tag_pairs = tag_pairs;
+            if want_tags {
+                let mut colors = std::collections::HashMap::new();
+                tag_names
+                    .into_iter()
+                    .map(|t| {
+                        let color = color_for_depth(&settings.bracket_palette, settings.colors, t.depth);
+                        (t.range, colors.entry(color).or_insert_with(|| Rc::new(color.to_owned())).clone())
+                    })
+                    .collect()
+            } else {
+                Vec::new()
+            }
+        } else {
+            Vec::new()
+        };
+        let tag_starts: std::collections::HashSet<(u32, u32), crate::words::FastHash> =
+            tag_words.iter().map(|(r, _)| (r.start.line, r.start.character)).collect();
+        if settings.variables && !prose {
             let occ = scanner::words_with_docs(&scanned, from, to, a, settings.var_docs);
-            let colored = color_words(settings, path, &occ, &Default::default());
+            let colored = color_words(settings, path, &occ, &tag_starts);
             Self::store_words(settings, WordSinks { words: &mut state.words, doc_words: &mut state.doc_words, backgrounds: &mut state.backgrounds, var_sel: &mut state.var_sel }, &occ, colored);
+        }
+        if !tag_words.is_empty() {
+            if settings.tag_bg_opacity > 0 {
+                state.backgrounds.extend(tag_words.iter().map(|(r, c)| deco(*r, Some(c.to_string()), Some(with_alpha(c, settings.tag_bg_opacity)))));
+                state.backgrounds.sort_by_key(|d| (d.range.start.line, d.range.start.character));
+            }
+            state.words.extend(tag_words);
+            state.words.sort_by_key(|(r, _)| (r.start.line, r.start.character));
         }
         state.arrows = arrows;
         h.code = scanned.code;
@@ -516,16 +602,18 @@ impl RainbowThings {
         Self::caret_from_brackets(state);
     }
 
-    /// The caret's bracket pair and scope among the built brackets.
+    /// The caret's bracket pair and scope among the built brackets and tag pairs.
     fn caret_from_brackets(state: &mut FileState) {
         match state.caret_pos {
             Some((l, c)) => {
                 state.caret = scanner::bracket_at(&state.brackets, l, c);
                 state.scope = scanner::scope_at(&state.brackets, l, c);
+                state.tag_scope = scanner::tag_scope_at(&state.tag_pairs, l, c);
             }
             None => {
                 state.caret = None;
                 state.scope = None;
+                state.tag_scope = None;
             }
         }
     }

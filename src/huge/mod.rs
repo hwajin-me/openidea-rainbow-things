@@ -113,34 +113,59 @@ pub(crate) const INDEX_STEP_BYTES: usize = 3_000_000;
 impl Huge {
     /// Initialize line offsets and scan metadata for a huge file.
     pub(crate) fn new(text: String, path: &str, settings: &Settings) -> Huge {
-        Self::with_lines(text, vec![0], path, settings)
+        Self::with_lines(text, vec![0], path, settings, None)
     }
 
     /// Like `new`, with the line starts up to the last of `line_starts`
     /// already known (they are extended to the end of the text).
-    fn with_lines(text: String, mut line_starts: Vec<u32>, path: &str, settings: &Settings) -> Huge {
+    fn with_lines(text: String, mut line_starts: Vec<u32>, path: &str, settings: &Settings, known_indent: Option<u32>) -> Huge {
         let from = *line_starts.last().unwrap_or(&0) as usize;
         let mut line = (line_starts.len() as u32 - 1) * LINE_STRIDE;
-        for (i, _) in text.as_bytes()[from..].iter().enumerate().filter(|(_, b)| **b == b'\n') {
-            line += 1;
-            if line.is_multiple_of(LINE_STRIDE) {
-                line_starts.push((from + i) as u32 + 1);
+        let rest = &text.as_bytes()[from..];
+        line_starts.reserve(rest.len() / (32 * LINE_STRIDE as usize) + 1);
+        // SWAR 8-byte newline scan: checks 8 bytes per word instead of 1.
+        const LO: u64 = 0x0101_0101_0101_0101;
+        const HI: u64 = 0x8080_8080_8080_8080;
+        const NL: u64 = 0x0a0a_0a0a_0a0a_0a0a;
+        let (chunks, tail) = rest.as_chunks::<8>();
+        let mut base = from;
+        for chunk in chunks {
+            let x = u64::from_le_bytes(*chunk) ^ NL;
+            let mut m = x.wrapping_sub(LO) & !x & HI;
+            while m != 0 {
+                let idx = (m.trailing_zeros() >> 3) as usize;
+                m &= m - 1;
+                line += 1;
+                if line.is_multiple_of(LINE_STRIDE) {
+                    line_starts.push((base + idx) as u32 + 1);
+                }
+            }
+            base += 8;
+        }
+        for (idx, &b) in tail.iter().enumerate() {
+            if b == b'\n' {
+                line += 1;
+                if line.is_multiple_of(LINE_STRIDE) {
+                    line_starts.push((base + idx) as u32 + 1);
+                }
             }
         }
         let line_count = line + 1;
         // Millions of offsets otherwise retain nearly twice their live allocation.
         line_starts.shrink_to_fit();
-        let indent_unit = settings
-            .indent_auto
-            .then(|| {
-                let mut end = text.len().min(1_000_000);
-                while !text.is_char_boundary(end) {
-                    end -= 1;
-                }
-                scanner::detect_indent(&text[..end])
-            })
-            .flatten()
-            .unwrap_or(settings.indent_width);
+        let indent_unit = known_indent.unwrap_or_else(|| {
+            settings
+                .indent_auto
+                .then(|| {
+                    let mut end = text.len().min(1_000_000);
+                    while !text.is_char_boundary(end) {
+                        end -= 1;
+                    }
+                    scanner::detect_indent(&text[..end])
+                })
+                .flatten()
+                .unwrap_or(settings.indent_width)
+        });
         Huge {
             code: scanner::Bits::ones(text.len()),
             text,
@@ -187,7 +212,8 @@ impl Huge {
         // Lines starting at or before the first change start at the same
         // offsets: only the rest of the text is searched for line breaks.
         let known = old.line_starts[..=mark].to_vec();
-        let mut h = Huge::with_lines(text, known, path, settings);
+        let known_indent = (diff >= 1_000_000).then_some(old.indent_unit);
+        let mut h = Huge::with_lines(text, known, path, settings, known_indent);
         let mut k = (line / CHECKPOINT_LINES) as usize;
         k = k.min(old.checkpoints.len().saturating_sub(1));
         while k > 0 && old.snapshots.get(k).is_none_or(|s| s.is_none()) {

@@ -15,7 +15,7 @@ fn styled_text_fallback_for_tree_less_languages() {
 #[test]
 fn palettes() {
     let c = default_palette();
-    assert_eq!(c[0], "#ffd700", "Rainbow Brackets gold first");
+    assert_eq!(c[0], "#e8ba36", "Rainbow Brackets Darcula gold first");
     assert_eq!(color_for_depth(&c, 6, 6), c[0]);
     assert_eq!(color_for_depth(&c, 6, 7), c[1]);
     assert_eq!(palette::color_for_word(&c, 6, "foo"), palette::color_for_word(&c, 6, "foo"));
@@ -88,6 +88,7 @@ fn no_background_flash_on_open() {
 fn reopened_file_is_published_again() {
     let (mock, mut plugin) = install_and_activate();
     mock.set_setting("caretMatch", "false");
+    mock.set_setting("scopeStyle", "\"highlight\"");
     let path = open(&mock, &mut plugin, "a.rs", "f(a, [b])");
     caret(&mock, &mut plugin, &path, 0, 7);
     assert_eq!(styled(&mock, &path).len(), 1);
@@ -274,4 +275,117 @@ fn every_preset_uses_known_palettes() {
             }
         }
     }
+}
+
+#[test]
+fn reset_to_defaults_restores_upstream_defaults_and_allows_new_edits() {
+    let mock = MockHost::install().with_capabilities(&["project.read", "editor.read", "events"]);
+    mock.add_project(ROOT);
+    mock.set_setting("preset", "\"dracula\"");
+    mock.set_setting("palette", "\"vivid\"");
+    mock.set_setting("colors", "12");
+    mock.set_setting("variables", "false");
+    mock.set_setting("indentOpacity", "80");
+    mock.set_setting("tagNames", "true");
+    let mut plugin = RainbowThings::default();
+    plugin.activate(&mock.context("hwajin.rainbow-things")).unwrap();
+    let before = plugin.settings();
+    assert!(!before.variables);
+    assert_eq!(before.colors, 12);
+    assert_eq!(before.indent_opacity, 80);
+    assert!(before.tags);
+
+    let msg = plugin.run_command("reset-defaults", &mock.invocation(), None).unwrap();
+    assert!(msg.as_deref().unwrap_or("").contains("default"));
+
+    let after = plugin.settings();
+    assert!(after.variables, "variables restored to default");
+    assert_eq!(after.colors, 5, "Rainbow Brackets default 5 levels");
+    assert_eq!(after.indent_opacity, 15, "Indent Rainbow pastel default 15%");
+    assert!(!after.tags, "Rainbow Brackets rainbowifyTagNameInXML default false");
+    assert!(!after.indent_selected, "Indent Rainbow highlights all lines");
+    assert!(!after.var_distinct, "Rainbow Variable palette mode");
+    assert_eq!(after.bracket_palette[0], "#e8ba36", "Rainbow Brackets Darcula gold");
+    assert_eq!(after.indent_palette[0], "#c7ceea", "Indent Rainbow pastel");
+    assert_eq!(after.indent_error.as_deref(), Some("#802020"));
+    assert_eq!(after.indent_error_opacity, 30);
+    assert_eq!(after.indent_ignore, vec!["//", "*"]);
+
+    // Subsequent edit to a new value takes effect while other keys stay at defaults.
+    mock.set_setting("colors", "9");
+    plugin.settings = None;
+    let edited = plugin.settings();
+    assert_eq!(edited.colors, 9);
+    assert!(edited.variables);
+}
+
+#[test]
+fn generated_palettes_and_per_kind_extension_work() {
+    let (mock, mut plugin) = install_and_activate();
+    mock.set_setting("variablesPalette", "\"generated\"");
+    mock.set_setting("generatorHue", "\"blue\"");
+    mock.set_setting("palette", "\"generated\"");
+    mock.set_setting("colors", "15");
+    mock.set_setting("roundBracketsPalette", "\"vscode\"");
+    plugin.settings = None;
+    let s = plugin.settings();
+    assert_eq!(s.bracket_palette.len(), 15);
+    assert_ne!(s.bracket_palette[0], s.bracket_palette[12], "generated >12 must not repeat index 0");
+    assert_ne!(s.var_palette, resolve("classic", ""), "variablesPalette=generated must not fall back to classic");
+    assert_eq!(s.kind_palettes[0].as_ref().unwrap().len(), 15, "per-kind palette extends to colors");
+}
+
+#[test]
+fn schema_keys_and_preset_values_match_all_keys() {
+    let mut schema_props = serde_json::Map::new();
+    for file in ["overview", "colors", "brackets", "caret", "indents", "variables", "advanced"] {
+        let path = format!("settings/{file}.schema.json");
+        let raw = std::fs::read_to_string(&path).unwrap();
+        let val: serde_json::Value = serde_json::from_str(&raw).unwrap();
+        for (k, v) in val["properties"].as_object().unwrap() {
+            schema_props.insert(k.clone(), v.clone());
+        }
+    }
+    let all_keys: std::collections::HashSet<&str> = crate::settings::ALL_KEYS.iter().copied().collect();
+    for k in schema_props.keys() {
+        assert!(all_keys.contains(k.as_str()), "ALL_KEYS missing schema key {k}");
+    }
+    for &k in crate::settings::ALL_KEYS {
+        assert!(schema_props.contains_key(k), "ALL_KEYS has unknown key {k}");
+    }
+    for (preset, _, values) in crate::presets::PRESETS {
+        for &(k, v) in *values {
+            let prop = schema_props.get(k).unwrap_or_else(|| panic!("{preset}: unknown key {k}"));
+            if let Some(en) = prop.get("enum").and_then(|e| e.as_array()) {
+                assert!(en.iter().any(|e| e.as_str() == Some(v)), "{preset}.{k} = {v:?} not in schema enum");
+            }
+        }
+    }
+}
+
+#[test]
+fn markdown_and_gitignore_suppress_excessive_rainbow() {
+    let (mock, mut plugin) = install_and_activate();
+    mock.set_setting("bracketBackgroundExtensions", "\"*\"");
+
+    // .gitignore: completely skipped (no variables, brackets, indents or backgrounds).
+    let gi = open(&mock, &mut plugin, ".gitignore", "target/\nnode_modules/\n  *.log\n(foo)\n");
+    assert!(marks(&mut plugin, &gi, 1).is_empty(), ".gitignore gets no syntax marks");
+    assert!(styled(&mock, &gi).is_empty(), ".gitignore gets no styled backgrounds");
+
+    // Markdown: no variables, no arrows, no unmatched-bracket errors, no indent-error highlights, no forced bracket tints.
+    mock.set_setting("indentWidthAuto", "false");
+    let md = open(
+        &mock,
+        &mut plugin,
+        "README.md",
+        "# Title\nSee [link](url) and A -> B and 1) item\n   partial indent\n    full indent\n",
+    );
+    let m = marks(&mut plugin, &md, 1);
+    // Only the 4 matched brackets `[`, `]`, `(`, `)` are colored; no prose words, no `->`, no unmatched `)`.
+    assert_eq!(m.len(), 4, "only matched brackets in markdown: {m:?}");
+    let s = styled(&mock, &md);
+    // Only the full indent line gets a background; partial indent and forced bracket tints are suppressed.
+    assert_eq!(s.len(), 1, "only clean indent in markdown: {s:?}");
+    assert_eq!(s[0].range.start.line, 3);
 }

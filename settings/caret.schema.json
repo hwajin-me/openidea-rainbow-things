@@ -45,7 +45,7 @@
         "restrain",
         "none"
       ],
-      "default": "highlight",
+      "default": "none",
       "group": "2. Scope"
     },
     "scopeOpacity": {
@@ -96,6 +96,13 @@
       "title": "Scope restrain color",
       "description": "#rrggbb drawn over text outside the block when the style is restrain.",
       "default": "#7f7f7f",
+      "group": "2. Scope"
+    },
+    "scopeClearOnEdit": {
+      "type": "boolean",
+      "title": "Clear command scope on edit",
+      "description": "Automatically clear a command-toggled scope highlight or dim when the file is edited.",
+      "default": false,
       "group": "2. Scope"
     },
     "blockFill": {

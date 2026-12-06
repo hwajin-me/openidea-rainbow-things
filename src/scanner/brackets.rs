@@ -189,6 +189,14 @@ static KEEP_NO_ANON_BYTES: [bool; 256] = byte_set(b"()[]{}<>;|");
 
 /// Continue a bracket scan at a UTF-8 boundary, including inside a long line.
 pub(crate) fn scan_brackets_from(s: &Scanned, kinds: Kinds, span: std::ops::Range<usize>, position: Position, open: &[Open], keep: bool) -> BracketRun {
+    if keep {
+        scan_brackets_inner::<true>(s, kinds, span, position, open)
+    } else {
+        scan_brackets_inner::<false>(s, kinds, span, position, open)
+    }
+}
+
+fn scan_brackets_inner<const KEEP: bool>(s: &Scanned, kinds: Kinds, span: std::ops::Range<usize>, position: Position, open: &[Open]) -> BracketRun {
     let (from, to) = (span.start, span.end);
     let bytes = s.text.as_bytes();
     let mut cur = Cursor::at_line(s.text, from, position.line);
@@ -208,7 +216,7 @@ pub(crate) fn scan_brackets_from(s: &Scanned, kinds: Kinds, span: std::ops::Rang
         open_kinds[kind_of(t.0)] += 1;
     }
     // Only these bytes can change anything; the rest are skipped at once.
-    let interesting = match (keep, kinds.anon != 0) {
+    let interesting = match (KEEP, kinds.anon != 0) {
         (false, _) => &INDEX_BYTES,
         (true, false) => &KEEP_NO_ANON_BYTES,
         (true, true) => &KEEP_BYTES,
@@ -218,7 +226,7 @@ pub(crate) fn scan_brackets_from(s: &Scanned, kinds: Kinds, span: std::ops::Rang
             continue;
         }
         let ch = bytes[i] as char;
-        if keep && kinds.pipes && bytes[i] == b'|' && s.code.get(i) {
+        if KEEP && kinds.pipes && bytes[i] == b'|' && s.code.get(i) {
             if let Some((at, d)) = pipe_close.filter(|(at, _)| *at == i) {
                 let p = cur.at(at);
                 arrows.push((Range { start: p, end: Position::new(p.line, p.character + 1) }, d));
@@ -242,10 +250,10 @@ pub(crate) fn scan_brackets_from(s: &Scanned, kinds: Kinds, span: std::ops::Rang
                 continue;
             }
         }
-        if pipe_close.is_some_and(|(at, _)| at == usize::MAX) {
+        if KEEP && pipe_close.is_some_and(|(at, _)| at == usize::MAX) {
             pipe_close = None; // second `|` of `||` passed
         }
-        if keep && kinds.anon != 0 && matches!(bytes[i], b'f') && s.code.get(i) && !(i > 0 && ident_byte(bytes[i - 1])) {
+        if KEEP && kinds.anon != 0 && matches!(bytes[i], b'f') && s.code.get(i) && !(i > 0 && ident_byte(bytes[i - 1])) {
             let word_end = (i..bytes.len()).find(|&k| !ident_byte(bytes[k])).unwrap_or(bytes.len());
             let flag = match &bytes[i..word_end] {
                 b"function" => ANON_FUNCTION,
@@ -262,7 +270,7 @@ pub(crate) fn scan_brackets_from(s: &Scanned, kinds: Kinds, span: std::ops::Rang
                 arrows.push((Range { start: p, end: Position::new(p.line, p.character + (word_end - i) as u32) }, stack.len()));
             }
         }
-        if keep
+        if KEEP
             && bytes[i] == b'>'
             && i > 0
             && ((bytes[i - 1] == b'=' && kinds.arrow_fat) || (bytes[i - 1] == b'-' && kinds.arrow_thin))
@@ -297,13 +305,13 @@ pub(crate) fn scan_brackets_from(s: &Scanned, kinds: Kinds, span: std::ops::Rang
             '>' if !kinds.angle_all && stack.last().map(|t| t.0) != Some('<') => continue,
             _ => {}
         }
-        let p = cur.at(i);
-        let range = Range { start: p, end: Position::new(p.line, p.character + 1) };
         if matches!(ch, '(' | '[' | '{' | '<') {
-            let idx = keep.then_some(out.len());
+            let p = cur.at(i);
+            let idx = KEEP.then_some(out.len());
             stack.push((ch, idx, p.line, p.character));
             open_kinds[kind_of(ch)] += 1;
-            if keep {
+            if KEEP {
+                let range = Range { start: p, end: Position::new(p.line, p.character + 1) };
                 let depth = if kinds.per_kind { open_kinds[kind_of(ch)] - 1 } else { stack.len() - 1 };
                 out.push(Bracket { range, depth, ch, partner: None, outside: false, scope_parent: u32::MAX });
             }
@@ -314,6 +322,18 @@ pub(crate) fn scan_brackets_from(s: &Scanned, kinds: Kinds, span: std::ops::Rang
             drop_guessed_angles(&mut stack, &mut out, &mut open_kinds);
         }
         let opener = opener_of(ch);
+        if !KEEP {
+            if stack.last().is_some_and(|t| t.0 == opener) {
+                stack.pop();
+                open_kinds[kind_of(opener)] -= 1;
+            } else {
+                let p = cur.at(i);
+                unmatched.push((p.line, p.character));
+            }
+            continue;
+        }
+        let p = cur.at(i);
+        let range = Range { start: p, end: Position::new(p.line, p.character + 1) };
         let depth = if kinds.per_kind {
             open_kinds[kind_of(opener)].saturating_sub(1)
         } else {
@@ -321,7 +341,7 @@ pub(crate) fn scan_brackets_from(s: &Scanned, kinds: Kinds, span: std::ops::Rang
         };
         let mut partner = None;
         let mut outside = false;
-        if stack.last().is_some_and(|t| t.0 == opener_of(ch))
+        if stack.last().is_some_and(|t| t.0 == opener)
             && let Some((_, oi, _, _)) = stack.pop() {
             open_kinds[kind_of(opener)] -= 1;
             match oi {
@@ -334,9 +354,7 @@ pub(crate) fn scan_brackets_from(s: &Scanned, kinds: Kinds, span: std::ops::Rang
         } else {
             unmatched.push((p.line, p.character));
         }
-        if keep {
-            out.push(Bracket { range, depth, ch, partner, outside, scope_parent: u32::MAX });
-        }
+        out.push(Bracket { range, depth, ch, partner, outside, scope_parent: u32::MAX });
     }
     if to >= bytes.len() {
         // End of the text: `<` guesses never closed were comparisons too.

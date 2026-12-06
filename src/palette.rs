@@ -22,8 +22,10 @@ pub(crate) const PALETTES: &[(&str, &[&str])] = &[
     ("solarized", &["#b58900", "#cb4b16", "#dc322f", "#d33682", "#6c71c4", "#268bd2", "#2aa198", "#859900"]),
     ("catppuccin", &["#f38ba8", "#fab387", "#f9e2af", "#a6e3a1", "#89dceb", "#89b4fa", "#cba6f7"]),
     ("gruvbox", &["#fb4934", "#fe8019", "#fabd2f", "#b8bb26", "#8ec07c", "#83a598", "#d3869b"]),
-    // indent-rainbow's (VS Code) default soft tints.
+    // indent-rainbow's (VS Code / IntelliJ classic) default soft tints.
     ("indent-rainbow", &["#ffff40", "#7fff7f", "#ff7fff", "#4fecec"]),
+    // IntelliJ Indent Rainbow's default PASTEL palette (IrColorsPaletteNew.PASTEL).
+    ("indent-rainbow-pastel", &["#c7ceea", "#b5ead7", "#e2f0cb", "#ffdac1", "#ffb7b2", "#ff9aa2"]),
     // Darker hues for light editor themes.
     ("light", &["#c62828", "#ef6c00", "#9e9d24", "#2e7d32", "#1565c0", "#6a1b9a"]),
     // Identifier hues kept apart from the bracket palettes and common

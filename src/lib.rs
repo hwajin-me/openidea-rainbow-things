@@ -60,9 +60,10 @@ struct RainbowThings {
     /// Others (languages without a syntax tree, e.g. TOML) get tinted
     /// bracket backgrounds instead.
     marked: std::collections::HashSet<String>,
-    /// Scope style toggled by a command (Rainbow Brackets' ⌘-click
-    /// highlight / ⌥-click restrain): 1 highlight + border, 2 restrain.
-    scope_mode: u8,
+    /// Per-file scope style toggled by a command (Rainbow Brackets' ⌘-click
+    /// highlight / ⌥-click restrain, or openidea-scope-highlight's per-file
+    /// scope commands): 1 highlight + border, 2 restrain.
+    scope_modes: HashMap<String, u8>,
     /// When `settings` was last read from the host.
     settings_loaded: Option<std::time::Instant>,
     /// A mark request's version matched the document's own version, so
@@ -90,15 +91,9 @@ impl RainbowThings {
         self.reload_settings()
     }
 
-    /// Read settings from the host now, with the scope command's overrides.
+    /// Read settings from the host now.
     fn reload_settings(&mut self) -> Rc<Settings> {
-        let mut s = Settings::load();
-        match self.scope_mode {
-            1 => (s.scope, s.scope_fill, s.scope_border, s.scope_restrain) = (true, true, true, false),
-            2 => (s.scope, s.scope_fill, s.scope_border, s.scope_restrain) = (true, false, false, true),
-            _ => {}
-        }
-        let s = Rc::new(s);
+        let s = Rc::new(Settings::load());
         self.settings = Some(Rc::clone(&s));
         self.settings_loaded = Some(std::time::Instant::now());
         s
@@ -111,15 +106,36 @@ impl RainbowThings {
         }
     }
 
+    /// Settings for `path`, applying any per-file command-toggled scope mode.
+    pub(crate) fn settings_for_path(&mut self, path: &str) -> Rc<Settings> {
+        let base = self.current_settings();
+        match self.scope_modes.get(path).copied() {
+            Some(1) => {
+                let mut s = (*base).clone();
+                (s.scope, s.scope_fill, s.scope_border, s.scope_restrain) = (true, true, true, false);
+                Rc::new(s)
+            }
+            Some(2) => {
+                let mut s = (*base).clone();
+                (s.scope, s.scope_fill, s.scope_border, s.scope_restrain) = (true, false, false, true);
+                Rc::new(s)
+            }
+            _ => base,
+        }
+    }
+
     /// Re-publish when the caret settles on a different bracket.
     fn caret_moved(&mut self, path: &str, line: u32, col: u32) {
-        let settings = self.current_settings();
+        let settings = self.settings_for_path(path);
         // A long file's static items are windowed around the caret, so its
         // window must follow even when no caret feature is on.
         let windowed = self.files.get(path).is_some_and(|s| s.huge.is_some() || s.line_count() > 2 * WINDOW_LINES);
         let indent_follows = settings.indents && (settings.indent_current > 0 || settings.indent_selected);
         let extras = settings.caret_extras();
-        if !windowed && !indent_follows && !extras && (!settings.brackets || !(settings.match_caret || settings.scope)) {
+        if !windowed && !indent_follows && !extras && !settings.scope && (!settings.brackets || !settings.match_caret) {
+            if let Some(state) = self.files.get_mut(path) {
+                state.caret_pos = Some((line, col));
+            }
             return;
         }
         if !self.files.contains_key(path) {
@@ -150,6 +166,7 @@ impl RainbowThings {
         }
         let now = scanner::bracket_at(&state.brackets, line, col);
         let scope = scanner::scope_at(&state.brackets, line, col);
+        let tag_scope = scanner::tag_scope_at(&state.tag_pairs, line, col);
         let (lo, hi) = state.window;
         let quarter = WINDOW_LINES / 2;
         let shift = line < lo + quarter && lo > 0 || line + quarter > hi;
@@ -161,6 +178,7 @@ impl RainbowThings {
             && !extras
             && now == state.caret
             && scope == state.scope
+            && tag_scope == state.tag_scope
             && state.published_marked == self.marked.contains(path)
         {
             return;
@@ -171,6 +189,7 @@ impl RainbowThings {
         let remark = shift || rebuilt || state.published_marked != self.marked.contains(path);
         state.caret = now;
         state.scope = scope;
+        state.tag_scope = tag_scope;
         if remark {
             self.publish(path);
         }
@@ -191,12 +210,41 @@ impl RainbowThings {
     fn forget(&mut self, path: &str) {
         self.files.remove(path);
         self.marked.remove(path);
+        self.scope_modes.remove(path);
     }
 
-    fn resolve(project: Option<&str>, path: &str) -> String {
-        match project.filter(|_| !path.starts_with('/')) {
-            Some(root) => format!("{}/{}", root.trim_end_matches('/'), path),
-            None => path.to_string(),
+    /// Resolve a possibly project-relative event path to an absolute path,
+    /// handling Windows separators/drive prefixes and rejecting `..` segments.
+    fn resolve(project: Option<&str>, path: &str, editor: Option<&str>) -> Option<String> {
+        let norm = |s: &str| s.replace('\\', "/");
+        let is_abs = |s: &str| {
+            s.starts_with('/')
+                || (s.as_bytes().get(1) == Some(&b':')
+                    && s.as_bytes()[0].is_ascii_alphabetic()
+                    && s.as_bytes().get(2) == Some(&b'/'))
+        };
+        let event = norm(path);
+        if is_abs(&event) {
+            return Some(event);
+        }
+        if event.split('/').any(|part| part == "..") {
+            return None;
+        }
+        let root = project.map(norm).map(|r| r.trim_end_matches('/').to_owned());
+        let ed = editor.map(norm).filter(|e| {
+            is_abs(e)
+                && e.len() > event.len()
+                && e.ends_with(&event)
+                && e.as_bytes()[e.len() - event.len() - 1] == b'/'
+        });
+        match (root, ed) {
+            (Some(root), Some(ed)) => {
+                let inside = ed == root || (ed.len() > root.len() && ed.starts_with(&root) && ed.as_bytes()[root.len()] == b'/');
+                Some(if inside { format!("{root}/{event}") } else { ed })
+            }
+            (Some(root), None) => Some(format!("{root}/{event}")),
+            (None, Some(ed)) => Some(ed),
+            (None, None) => Some(event),
         }
     }
 }
@@ -212,6 +260,7 @@ impl SyntaxDecorations for RainbowThings {
 impl Plugin for RainbowThings {
     fn activate(&mut self, _ctx: &openidea_plugin::Context) -> Result<(), Error> {
         reset_index_budget();
+        settings::clear_reset_snapshot();
         self.reload_settings();
         let events = host::subscribe(EventKind::FileOpened).is_ok();
         let _ = host::subscribe(EventKind::FileClosed);
@@ -232,6 +281,7 @@ impl Plugin for RainbowThings {
         let _ = host::clear_decorations(CARET_SET);
         self.files.clear();
         self.marked.clear();
+        self.scope_modes.clear();
     }
 
     fn run_command(&mut self, id: &str, ctx: &Invocation, arg: Option<&str>) -> Result<Option<String>, Error> {

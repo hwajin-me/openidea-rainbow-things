@@ -4,7 +4,7 @@
       "type": "string",
       "title": "Variable color mode",
       "description": "distinct: every name in a file gets its own slightly different hue, so neighbors are told apart. palette: names are hashed into the variable palette.",
-      "default": "distinct",
+      "default": "palette",
       "enum": [
         "distinct",
         "palette"

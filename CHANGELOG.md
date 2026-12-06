@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.13.0
+
+- **Upstream plugin defaults**: aligned defaults with Rainbow Brackets (`rainbow-brackets` Darcula palette, 5 depth levels, `tagNames: false`, on-demand scope), Indent Rainbow (`indent-rainbow-pastel` palette, `indentsReach: all`, 15% opacity, `#802020` error at 30%, ignore `//, *`), and Rainbow Variable (`variablesColorMode: palette`).
+- **Reset to Defaults**: added `Rainbow Things: Reset to Defaults` command and action button on **Settings › Rainbow Things › Overview**.
+- **Scope Highlight improvements** (inspired by `openidea-scope-highlight`):
+  - Enclosing scope highlight/border/dim now supports paired HTML/XML/JSX tags (`<div> ... </div>`) and picks the innermost bracket or tag pair.
+  - Scope toggle commands are now independent per file (split editors stay separate) and require `editorFocus`.
+  - `restrain` (dim outside scope) marks the scope's opening and closing delimiters with `highlight`.
+  - New `scopeClearOnEdit` setting to auto-clear command-toggled scope on document edits; improved cross-platform `DocumentChanged` path resolution.
+- **Less noise on Markdown & ignore files**: `.gitignore` (and `.dockerignore`, `.npmignore`, `.eslintignore`, `.prettierignore`, `.hgignore`) are skipped; Markdown/plain-text files skip rainbow variables, arrows, unmatched-bracket errors, broken-indent errors and forced bracket tints while keeping clean matched brackets and indents.
+- **Fixes**: fixed `variablesPalette: "generated"` fallback, fixed duplicate colors when `palette: "generated"` with `colors > 12`, extended per-kind palettes to `colors`, added missing `"okabe-ito"` to bracket palette schema enums, fixed `intellij` preset `variablesColorMode`, enabled tag names in huge-file windows, fixed `caret_holes` with forced tints, and fixed scope commands when `scopeStyle` is `none`.
+- **Performance**: SWAR 8-byte newline indexing in `Huge::with_lines`, `const KEEP` specialization + lazy cursor advancement in `scan_brackets_from`, ASCII fast path in `Cursor::at`, single-pass `scan_indents_from` and `line_metrics` (~10–17% faster across 2M-line, huge-file reindex and 3 MB benchmarks).
+
 ## 0.12.35
 
 - Settings: descriptions that were cut at the first period are whole again (Skip first-level brackets, Fallback bracket background, Custom colors, Indent style, Variable color mode, Variable backgrounds, Arrow tokens), and settings without a description now have one (tag name extensions, scope and block strengths, generated luminosity). Enum values and units are explained in the text.

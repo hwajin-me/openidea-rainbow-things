@@ -90,7 +90,7 @@
       "type": "string",
       "title": "Ignore lines starting with",
       "description": "Comma-separated prefixes; those lines get no indent color.",
-      "default": "*",
+      "default": "//, *",
       "group": "3. Width"
     },
     "indentErrorHighlight": {
@@ -104,14 +104,14 @@
       "type": "string",
       "title": "Broken indentation color",
       "description": "#rrggbb color for partial indentation.",
-      "default": "#ff1744",
+      "default": "#802020",
       "group": "4. Broken indentation"
     },
     "indentErrorOpacity": {
       "type": "integer",
       "title": "Wrong-indent opacity",
       "description": "Opacity (%) of broken-indentation highlights. 0 = same as indent opacity, at least 40.",
-      "default": 0,
+      "default": 30,
       "minimum": 0,
       "maximum": 100,
       "group": "4. Broken indentation"
