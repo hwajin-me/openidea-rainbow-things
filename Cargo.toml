@@ -1,6 +1,6 @@
 [package]
 name = "openidea-plugin-hwajin-rainbow-things"
-version = "0.14.6"
+version = "0.14.7"
 edition = "2024"
 publish = false
 
@@ -23,3 +23,9 @@ lto = true
 strip = true
 codegen-units = 1
 panic = "abort"
+# Release speed with integer overflow checks, for tests: `cargo test --profile checked`.
+[profile.checked]
+inherits = "release"
+overflow-checks = true
+lto = false
+codegen-units = 16

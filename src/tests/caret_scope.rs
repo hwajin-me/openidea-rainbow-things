@@ -306,3 +306,26 @@ fn no_block_scope_inside_comments() {
     assert!(scoped(&mock), "back in code");
 }
 
+
+/// Highlight Current Scope on a line longer than the padding cap (UTF-16
+/// columns) must not underflow the padding width.
+fn scope_command_on_long_line(body: &str) {
+    let (mock, mut plugin) = install_and_activate();
+    let text = format!("fn main() {{\n    let value = \"{body}\";\n    let b = 1;\n}}\n");
+    let path = open(&mock, &mut plugin, "long.rs", &text);
+    caret(&mock, &mut plugin, &path, 1, 6);
+    plugin.run_command("scope-highlight", &mock.invocation(), None).unwrap();
+    let items = all_styled(&mock, &path);
+    assert!(items.iter().filter_map(|i| i.after.as_ref()).all(|a| a.len() <= 401), "bounded padding");
+    assert!(items.iter().any(|i| i.after.is_some()), "short rows still padded");
+}
+
+#[test]
+fn scope_command_on_long_ascii_line() {
+    scope_command_on_long_line(&"x".repeat(500));
+}
+
+#[test]
+fn scope_command_on_long_non_bmp_line() {
+    scope_command_on_long_line(&"😀".repeat(250));
+}

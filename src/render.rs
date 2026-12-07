@@ -537,9 +537,13 @@ impl RainbowThings {
                     true
                 });
             }
-            let mut pad = deco(Range { start: at(l, n), end: at(l, n) }, None, Some(bg.clone()));
-            pad.after = Some(" ".repeat((width - n) as usize));
-            items.push(pad);
+            // Lines past the 400-column cap get no padding.
+            let gap = width.saturating_sub(n);
+            if gap > 0 {
+                let mut pad = deco(Range { start: at(l, n), end: at(l, n) }, None, Some(bg.clone()));
+                pad.after = Some(" ".repeat(gap as usize));
+                items.push(pad);
+            }
         }
     }
 

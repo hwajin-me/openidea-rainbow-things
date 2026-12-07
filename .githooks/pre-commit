@@ -1,0 +1,8 @@
+#!/bin/sh
+# Run the tests (release speed, integer overflow checks on) before a commit
+# that touches code. Skip once with `git commit --no-verify`.
+set -e
+git diff --cached --name-only | grep -qE '^(src/|Cargo\.(toml|lock)$|settings/|plugin\.toml$)' || exit 0
+export PATH="$HOME/.cargo/bin:$PATH"
+echo "pre-commit: cargo test --profile checked" >&2
+cargo test --profile checked --quiet >&2

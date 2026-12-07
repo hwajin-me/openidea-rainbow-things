@@ -24,7 +24,8 @@ Commands: *Refresh Current File*, *Refresh All Editors*, *Open Preview*, *Highli
 
 ```sh
 rustup target add wasm32-wasip2
-cargo test --release
+git config core.hooksPath .githooks   # test hooks (pre-commit, pre-push)
+cargo test --profile checked
 cargo build --release --target wasm32-wasip2
 cp target/wasm32-wasip2/release/openidea_plugin_hwajin_rainbow_things.wasm dist/plugin.wasm
 ```

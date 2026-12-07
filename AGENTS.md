@@ -28,10 +28,13 @@ Rust WASM plugin (`wasm32-wasip2`) for OpenIDEA: rainbow brackets, indents, vari
 ## Checks
 ```sh
 export PATH="$HOME/.cargo/bin:$PATH"   # rustup toolchain, not Homebrew
-cargo test --release
+cargo test --profile checked   # release speed + overflow checks (CI uses this)
 cargo build --release --target wasm32-wasip2   # no warnings
 cargo test --release bench_two_million_lines -- --ignored --nocapture   # keep open+scan+render < ~80 ms
 ```
+
+## Git hooks
+Run `git config core.hooksPath .githooks` once per clone. `pre-commit` runs the tests when code changes; `pre-push` also checks versions, the CHANGELOG entry, tag/version agreement and a warning-free wasm build.
 
 ## Release
 Bump versions, update CHANGELOG, push, then push a `vX.Y.Z` tag: `.github/workflows/release.yml` builds and publishes the archive.
