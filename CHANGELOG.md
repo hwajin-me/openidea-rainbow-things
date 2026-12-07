@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.14.7
+
+- Republish of the 0.14.6 review fixes under a new version, so installed 0.14.6 copies update. No code changes from the final 0.14.6 package.
+
 ## 0.14.6
 
 - Fix: the static and caret sets together could pass the host's 10,000 items per file and be refused; the caret set now has up to 2,000 and the static set the rest. Current-indent guides reach 500 lines from the caret.
