@@ -1,18 +1,4 @@
 #[test]
-fn styled_text_fallback_for_tree_less_languages() {
-    let (mock, mut plugin) = install_and_activate();
-    mock.set_setting("fallbackBackgroundOpacity", "35");
-    let path = open(&mock, &mut plugin, "a.toml", "a = [1, [2]]");
-    let pal = default_palette();
-    let bg: Vec<_> = styled(&mock, &path).into_iter().filter_map(|i| i.colors.and_then(|c| c.background)).collect();
-    let t = |c: &str| with_alpha(c, 35);
-    assert_eq!(bg, [t(&pal[0]), t(&pal[1]), t(&pal[1]), t(&pal[0])]);
-    marks(&mut plugin, &path, 1);
-    caret(&mock, &mut plugin, &path, 0, 0);
-    assert!(styled(&mock, &path).is_empty(), "text colors replace the fallback once the host asks");
-}
-
-#[test]
 fn palettes() {
     let c = default_palette();
     assert_eq!(c[0], "#e8ba36", "Rainbow Brackets Darcula gold first");
@@ -88,13 +74,14 @@ fn no_background_flash_on_open() {
 fn reopened_file_is_published_again() {
     let (mock, mut plugin) = install_and_activate();
     mock.set_setting("caretMatch", "false");
-    mock.set_setting("scopeStyle", "\"highlight\"");
+    set_scope(&mock, "\"highlight\"");
+    mock.set_setting("scopeTarget", "\"bracket\"");
     let path = open(&mock, &mut plugin, "a.rs", "f(a, [b])");
     caret(&mock, &mut plugin, &path, 0, 7);
-    assert_eq!(styled(&mock, &path).len(), 1);
+    assert_eq!(styled(&mock, &path).len(), 2);
     let _ = host::clear_decorations(CARET_SET);
     plugin.handle_events(&[Event::FileOpened(path.clone())], &mock.invocation());
-    assert_eq!(styled(&mock, &path).len(), 1, "scope is sent again");
+    assert_eq!(styled(&mock, &path).len(), 2, "scope is sent again");
 }
 
 #[test]
@@ -366,7 +353,6 @@ fn schema_keys_and_preset_values_match_all_keys() {
 #[test]
 fn markdown_and_gitignore_suppress_excessive_rainbow() {
     let (mock, mut plugin) = install_and_activate();
-    mock.set_setting("bracketBackgroundExtensions", "\"*\"");
 
     // .gitignore: completely skipped (no variables, brackets, indents or backgrounds).
     let gi = open(&mock, &mut plugin, ".gitignore", "target/\nnode_modules/\n  *.log\n(foo)\n");
@@ -388,4 +374,33 @@ fn markdown_and_gitignore_suppress_excessive_rainbow() {
     // Only the full indent line gets a background; partial indent and forced bracket tints are suppressed.
     assert_eq!(s.len(), 1, "only clean indent in markdown: {s:?}");
     assert_eq!(s[0].range.start.line, 3);
+}
+
+#[test]
+fn background_mode_and_indent_current_style_selects() {
+    let (mock, mut plugin) = install_and_activate();
+    for (mode, want, opacity) in [("none", Reach::Off, 0), ("selected", Reach::Caret, 0), ("all", Reach::All, 20)] {
+        mock.set_setting("bracketBackgroundMode", &format!("\"{mode}\""));
+        plugin.settings = None;
+        let s = plugin.settings();
+        assert_eq!((s.bracket_bg, s.bracket_bg_opacity), (want, opacity), "{mode}");
+    }
+    for (style, on, full) in [("off", false, false), ("guide", true, false), ("full", true, true)] {
+        mock.set_setting("indentCurrentStyle", &format!("\"{style}\""));
+        plugin.settings = None;
+        let s = plugin.settings();
+        assert_eq!((s.indent_current > 0, s.indent_current_full), (on, full), "{style}");
+    }
+}
+
+#[test]
+fn states_of_closed_files_are_bounded() {
+    let (mock, mut plugin) = install_and_activate();
+    // The mock host has one editor: opening a file closes the last one, and
+    // no close event is sent. States pile up only to the slack, then go.
+    for i in 0..40 {
+        open(&mock, &mut plugin, &format!("f{i}.rs"), "fn f() { (1) }\n");
+        assert!(plugin.files.len() <= 10, "{} states after {i} opens", plugin.files.len());
+    }
+    assert!(plugin.marked.len() <= plugin.files.len() + 1);
 }

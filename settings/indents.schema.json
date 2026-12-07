@@ -54,11 +54,16 @@
       "maximum": 100,
       "group": "2. Look"
     },
-    "indentHighlightCurrent": {
-      "type": "boolean",
+    "indentCurrentStyle": {
+      "type": "string",
       "title": "Highlight the caret's indent block",
-      "description": "Draw a guide line for the caret's indent level, through blank lines.",
-      "default": true,
+      "description": "guide: one-column line for the caret's indent level, through blank lines. full: paint the whole indent of each line in that block. off: none. Only when Indent highlight is 'all': 'selected' and 'related' draw their own guides instead.",
+      "default": "guide",
+      "enum": [
+        "off",
+        "guide",
+        "full"
+      ],
       "group": "2. Look"
     },
     "indentCurrentOpacity": {

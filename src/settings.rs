@@ -20,6 +20,12 @@ pub(crate) fn is_ignore_ext(ext: &str) -> bool {
 
 /// Prose files (Markdown, plain text): suppress rainbow variables, arrows,
 /// unmatched-bracket errors, indent-error highlights and forced bracket tints.
+/// Languages whose editor highlighting paints over plugin text colors:
+/// their brackets and arrows get a background tint instead (automatic).
+pub(crate) fn tints_brackets(ext: &str) -> bool {
+    matches!(ext, "py" | "pyi" | "pyw")
+}
+
 pub(crate) fn is_prose_ext(ext: &str) -> bool {
     matches!(ext, "md" | "markdown" | "mdx" | "txt")
 }
@@ -73,27 +79,23 @@ pub(crate) const ALL_KEYS: &[&str] = &[
     "anonymousFunctions",
     "bracketTintOpacity",
     "bracketBackgroundOpacity",
-    "bracketBackgroundExtensions",
-    "fallbackBackgroundOpacity",
+    "bracketBackgroundMode",
     "highlightUnmatched",
     "unmatchedColor",
     // caret
     "caretMatchStyle",
     "caretMatchOpacity",
     "caretMatchTextColor",
-    "scopeBackground",
-    "scopeStyle",
+    "scopeHighlight",
+    "scopeIndent",
+    "scopeRestrain",
+    "scopeTarget",
     "scopeOpacity",
-    "scopeBorderStrength",
-    "scopeBorderOuter",
-    "scopeBorderOuterStrength",
     "scopeRestrainStrength",
     "scopeRestrainColor",
     "scopeClearOnEdit",
     "blockFill",
     "blockFillOpacity",
-    "blockBorder",
-    "blockBorderOpacity",
     "blockSkipTopLevel",
     // indents
     "indentGuideOpacity",
@@ -102,7 +104,7 @@ pub(crate) const ALL_KEYS: &[&str] = &[
     "indentGuideFade",
     "indentStyle",
     "indentOpacity",
-    "indentHighlightCurrent",
+    "indentCurrentStyle",
     "indentCurrentOpacity",
     "indentWidthAuto",
     "indentWidth",
@@ -116,7 +118,6 @@ pub(crate) const ALL_KEYS: &[&str] = &[
     "variablesNeighborDistinct",
     "variablesNeighborLines",
     "variablesBackgroundMode",
-    "variablesBackground",
     "variablesMinLength",
     "variablesSkipKeywords",
     "variablesSkipCapitalized",
@@ -179,6 +180,8 @@ pub(crate) struct Settings {
     pub(crate) kinds: Kinds,
     /// Bracket background opacity percentage.
     pub(crate) bracket_bg_opacity: u32,
+    /// Bracket and arrow backgrounds: none, the caret pair, or all.
+    pub(crate) bracket_bg: Reach,
     /// Whether enclosing-scope decoration is enabled.
     pub(crate) scope: bool,
     /// Draw indent guides as single-column lines.
@@ -193,14 +196,14 @@ pub(crate) struct Settings {
     pub(crate) disabled_ext: Vec<String>,
     /// Scope fill opacity percentage.
     pub(crate) scope_opacity: u32,
-    /// highlight / border / restrain / highlight+border.
+    /// Whether to tint the rows of the enclosing scope.
     pub(crate) scope_fill: bool,
-    /// Whether to draw the enclosing-scope border.
-    pub(crate) scope_border: bool,
     /// Whether to dim text outside the enclosing scope.
     pub(crate) scope_restrain: bool,
-    /// Scope border opacity percentage.
-    pub(crate) scope_border_strength: u32,
+    /// Light up the indent blocks inside the scope.
+    pub(crate) scope_indent: bool,
+    /// Widen the scope to the enclosing `{}` block (`scopeTarget: block`).
+    pub(crate) scope_block: bool,
     /// Outside-scope dimming strength.
     pub(crate) scope_restrain_strength: u32,
     /// Color used to dim text outside the scope.
@@ -211,11 +214,6 @@ pub(crate) struct Settings {
     pub(crate) var_skip_types: bool,
     /// Use distinct identifier colors.
     pub(crate) var_distinct: bool,
-    /// Fallback bracket background opacity percentage.
-    pub(crate) fallback_opacity: u32,
-    /// Extensions whose brackets the editor colors itself (overriding text
-    /// colors), so they get the fallback background too.
-    pub(crate) bg_extensions: Vec<String>,
     /// Optional error color for unmatched brackets.
     pub(crate) unmatched: Option<String>,
     // Caret match
@@ -272,10 +270,6 @@ pub(crate) struct Settings {
     pub(crate) block_fill: Reach,
     /// Opacity of block fills.
     pub(crate) block_fill_opacity: u32,
-    /// Border lines on `{}` blocks: none, the caret's block or every block.
-    pub(crate) block_border: Reach,
-    /// Opacity of block border lines.
-    pub(crate) block_border_opacity: u32,
     /// Leave top-level blocks (no enclosing `{}`) without fill or border, so
     /// the leftmost column keeps the plain indent colors.
     pub(crate) block_skip_top: bool,
@@ -294,10 +288,11 @@ pub(crate) struct Settings {
     pub(crate) arrows_auto: bool,
     /// Color anonymous-function keywords and closure pipes.
     pub(crate) anonymous: bool,
-    /// Strength of the enclosing scopes' border lines; 0 turns them off.
-    pub(crate) scope_border_outer: u32,
     /// Opacity of the caret's indent block; 0 turns it off.
     pub(crate) indent_current: u32,
+    /// Paint the caret block's whole indent (every level up to the
+    /// caret's) instead of a one-column guide.
+    pub(crate) indent_current_full: bool,
     /// Draw indentation only near the caret, as thin guides (Rainbow
     /// Brackets' indent guide modes): every level is tinted otherwise.
     pub(crate) indent_selected: bool,
@@ -365,7 +360,9 @@ impl Settings {
         // Read once each: every read is a host call, and settings load on
         // activation, on every change and every few seconds while editing.
         let arrows = s_bool("arrows", true);
-        let scope_style = s_str("scopeStyle", "none");
+        let bracket_bg_mode = Reach::parse(&s_str("bracketBackgroundMode", "none"));
+        let (scope_fill, scope_indent, scope_restrain) =
+            (s_bool("scopeHighlight", false), s_bool("scopeIndent", false), s_bool("scopeRestrain", false));
         let indent_style = s_str("indentStyle", "block");
         let indents_reach = s_str("indentsReach", "all");
         let mut s = Settings {
@@ -375,12 +372,8 @@ impl Settings {
             } else {
                 0
             },
-            scope_border_outer: if s_bool("scopeBorderOuter", true) {
-                s_num("scopeBorderOuterStrength", 15.0, 5.0, 100.0) as u32
-            } else {
-                0
-            },
-            indent_current: if s_bool("indentHighlightCurrent", true) {
+            indent_current_full: s_str("indentCurrentStyle", "guide") == "full",
+            indent_current: if s_str("indentCurrentStyle", "guide") != "off" {
                 match raw_number("indentCurrentOpacity").map(f64::round) {
                     Some(v) if v > 0.0 => v.min(100.0) as u32,
                     _ => preset_value("indentCurrentOpacity").and_then(|v| v.parse().ok()).unwrap_or(30),
@@ -409,8 +402,9 @@ impl Settings {
             },
             arrows_auto: arrows && arrow_tokens.iter().any(|t| t == "auto"),
             anonymous: s_bool("anonymousFunctions", true),
-            bracket_bg_opacity: s_num("bracketBackgroundOpacity", 0.0, 0.0, 100.0) as u32,
-            scope: s_bool("scopeBackground", true) && scope_style != "none",
+            bracket_bg: bracket_bg_mode,
+            bracket_bg_opacity: if bracket_bg_mode == Reach::All { s_num("bracketBackgroundOpacity", 20.0, 1.0, 100.0) as u32 } else { 0 },
+            scope: scope_fill || scope_indent || scope_restrain,
             indent_line: indent_style == "line",
             tags: s_bool("tagNames", false),
             tag_bg_opacity: s_num("tagNameBackgroundOpacity", 15.0, 0.0, 100.0) as u32,
@@ -426,10 +420,10 @@ impl Settings {
                 .flat_map(language_extensions)
                 .collect(),
             scope_opacity: s_num("scopeOpacity", 6.0, 1.0, 100.0) as u32,
-            scope_fill: matches!(scope_style.as_str(), "highlight" | "highlight+border"),
-            scope_border: matches!(scope_style.as_str(), "border" | "highlight+border"),
-            scope_restrain: scope_style == "restrain",
-            scope_border_strength: s_num("scopeBorderStrength", 70.0, 5.0, 100.0) as u32,
+            scope_fill,
+            scope_indent,
+            scope_block: s_str("scopeTarget", "block") == "block",
+            scope_restrain,
             scope_restrain_strength: s_num("scopeRestrainStrength", 55.0, 5.0, 100.0) as u32,
             scope_restrain_color: {
                 let c = s_str("scopeRestrainColor", "#7f7f7f");
@@ -451,12 +445,6 @@ impl Settings {
                 .filter(|p| !p.is_empty())
                 .collect(),
             forced_tint: s_num("bracketTintOpacity", 35.0, 5.0, 100.0) as u32,
-            fallback_opacity: s_num("fallbackBackgroundOpacity", 0.0, 0.0, 100.0) as u32,
-            bg_extensions: s_str("bracketBackgroundExtensions", "*")
-                .split(|c: char| c == ',' || c.is_whitespace())
-                .map(|e| e.trim().trim_start_matches('.').to_ascii_lowercase())
-                .filter(|e| !e.is_empty())
-                .collect(),
             unmatched,
             match_caret: s_bool("caretMatch", true),
             match_inverse: s_str("caretMatchStyle", "tint") == "inverse",
@@ -496,15 +484,9 @@ impl Settings {
             var_doc_tint: s_num("variablesDocTint", 45.0, 0.0, 100.0) as u32,
             var_avoid: s_str("variablesAvoidColors", AVOID_DEFAULT).split(',').map(|c| c.trim().to_ascii_lowercase()).filter(|c| palette::is_hex(c)).collect(),
             var_avoid_hue: s_num("variablesAvoidHue", 22.0, 0.0, 60.0) as f32,
-            var_bg: match Reach::parse(&s_str("variablesBackgroundMode", "none")) {
-                // The old switch still means "all" until a mode is picked.
-                Reach::Off if s_bool("variablesBackground", false) => Reach::All,
-                mode => mode,
-            },
+            var_bg: Reach::parse(&s_str("variablesBackgroundMode", "none")),
             block_fill: Reach::parse(&s_str("blockFill", "none")),
             block_fill_opacity: s_num("blockFillOpacity", 6.0, 1.0, 20.0) as u32,
-            block_border: Reach::parse(&s_str("blockBorder", "none")),
-            block_border_opacity: s_num("blockBorderOpacity", 35.0, 5.0, 100.0) as u32,
             block_skip_top: s_bool("blockSkipTopLevel", false),
         };
         // More colors than the palette has: the rest come from the color
@@ -532,12 +514,12 @@ impl Settings {
     /// pair and scope (selected variable, current block).
     pub(crate) fn caret_extras(&self) -> bool {
         self.var_bg == Reach::Caret
-            || self.blocks() && (self.block_fill == Reach::Caret || self.block_border == Reach::Caret)
+            || self.blocks() && self.block_fill == Reach::Caret
     }
 
     /// Whether `{}` block regions are needed at all.
     pub(crate) fn blocks(&self) -> bool {
-        self.brackets && self.kinds.curly && (self.block_fill != Reach::Off || self.block_border != Reach::Off)
+        self.brackets && self.kinds.curly && self.block_fill != Reach::Off
     }
 
     /// Resolve the palette color for a bracket and its depth.
@@ -557,7 +539,7 @@ impl Settings {
                     _ => 3,
                 };
                 let pal = self.kind_palettes[k].as_ref().unwrap_or(&self.bracket_palette);
-                color_for_depth(pal, self.colors, b.depth)
+                color_for_depth(pal, self.colors, b.depth as usize)
             }
         }
     }
@@ -612,7 +594,7 @@ impl Settings {
     /// Whether `i` is in the caret's bracket pair.
     pub(crate) fn in_pair(&self, brackets: &[Bracket], caret: Option<usize>, i: usize) -> bool {
         match caret {
-            Some(c) if self.match_caret && c < brackets.len() => c == i || brackets[c].partner == Some(i),
+            Some(c) if self.match_caret && c < brackets.len() => c == i || brackets[c].partner == Some(i as u32),
             _ => false,
         }
     }

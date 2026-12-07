@@ -20,14 +20,18 @@ pub(crate) struct IndentBlock {
 pub(crate) fn detect_indent(text: &str) -> Option<u32> {
     let mut counts = [0usize; 17];
     let mut prev = 0usize;
-    for line in text.as_bytes().split(|&b| b == b'\n') {
+    // The first lines decide: a file does not change its unit halfway.
+    for line in text.as_bytes().split(|&b| b == b'\n').take(10_000) {
         if line.first() == Some(&b'\t') {
             continue;
         }
         let n = line.iter().take_while(|&&b| b == b' ').count();
-        // Blank (whitespace-only) lines say nothing about the indent.
-        if line[n..].iter().all(|b| b.is_ascii_whitespace()) {
-            continue;
+        // Blank (whitespace-only) lines say nothing about the indent; only
+        // a line whose first non-space byte is whitespace needs the full check.
+        match line.get(n) {
+            None => continue,
+            Some(b) if b.is_ascii_whitespace() && line[n..].iter().all(|b| b.is_ascii_whitespace()) => continue,
+            _ => {}
         }
         if n > prev && n - prev <= 16 {
             counts[n - prev] += 1;

@@ -27,25 +27,36 @@
       "default": "auto",
       "group": "1. Bracket pair"
     },
-    "scopeBackground": {
+    "scopeHighlight": {
       "type": "boolean",
-      "title": "Scope background",
-      "description": "Tint the block around the caret with its bracket color.",
-      "default": true,
+      "title": "Highlight block",
+      "description": "Tint every row of the block around the caret, to one right edge.",
+      "default": false,
       "group": "2. Scope"
     },
-    "scopeStyle": {
+    "scopeIndent": {
+      "type": "boolean",
+      "title": "Light block indents",
+      "description": "Light the whole indentation of every row in the block.",
+      "default": false,
+      "group": "2. Scope"
+    },
+    "scopeRestrain": {
+      "type": "boolean",
+      "title": "Dim outside block",
+      "description": "Dim everything outside the block.",
+      "default": false,
+      "group": "2. Scope"
+    },
+    "scopeTarget": {
       "type": "string",
-      "title": "Scope highlight style",
-      "description": "How the block around the caret is shown, like Rainbow Brackets' scope options.",
+      "title": "Scope target",
+      "description": "block: the enclosing { } block spanning lines; nothing inside a call's ( ) alone or where there is no block. bracket: the innermost pair of any kind, e.g. ( ) of a call.",
+      "default": "block",
       "enum": [
-        "highlight",
-        "border",
-        "highlight+border",
-        "restrain",
-        "none"
+        "block",
+        "bracket"
       ],
-      "default": "none",
       "group": "2. Scope"
     },
     "scopeOpacity": {
@@ -56,31 +67,6 @@
       "maximum": 100,
       "group": "2. Scope",
       "description": "Strength (%) of the background tint behind the block around the caret."
-    },
-    "scopeBorderStrength": {
-      "type": "number",
-      "title": "Scope border strength %",
-      "default": 70,
-      "minimum": 5,
-      "maximum": 100,
-      "group": "2. Scope",
-      "description": "Strength (%) of the border line around the block at the caret."
-    },
-    "scopeBorderOuter": {
-      "type": "boolean",
-      "title": "Border lines for enclosing scopes",
-      "description": "With the border style, also draw fainter lines for up to four enclosing scopes.",
-      "default": true,
-      "group": "2. Scope"
-    },
-    "scopeBorderOuterStrength": {
-      "type": "number",
-      "title": "Enclosing border line strength %",
-      "default": 15,
-      "minimum": 5,
-      "maximum": 100,
-      "group": "2. Scope",
-      "description": "Strength (%) of the fainter lines around the enclosing blocks."
     },
     "scopeRestrainStrength": {
       "type": "number",
@@ -126,31 +112,10 @@
       "group": "3. Blocks",
       "description": "Strength (%) of the fill inside { } blocks. Kept faint (max 20)."
     },
-    "blockBorder": {
-      "type": "string",
-      "title": "Block border",
-      "description": "Border lines on { } blocks in the block's depth color.",
-      "enum": [
-        "none",
-        "current",
-        "all"
-      ],
-      "default": "none",
-      "group": "3. Blocks"
-    },
-    "blockBorderOpacity": {
-      "type": "integer",
-      "title": "Block border opacity %",
-      "default": 35,
-      "minimum": 5,
-      "maximum": 100,
-      "group": "3. Blocks",
-      "description": "Strength (%) of the border lines on { } blocks."
-    },
     "blockSkipTopLevel": {
       "type": "boolean",
       "title": "Skip top-level blocks",
-      "description": "No fill or border for top-level blocks.",
+      "description": "No fill for top-level blocks.",
       "default": false,
       "group": "3. Blocks"
     }

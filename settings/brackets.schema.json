@@ -77,7 +77,7 @@
     "bracketTintOpacity": {
       "type": "integer",
       "title": "Bracket tint opacity %",
-      "description": "Bracket tint where text colors are unavailable (huge files, Python).",
+      "description": "Bracket tint where the editor shows no plugin text colors: Python (its highlighting paints over them) and huge files.",
       "default": 35,
       "minimum": 5,
       "maximum": 100,
@@ -86,26 +86,22 @@
     "bracketBackgroundOpacity": {
       "type": "integer",
       "title": "Bracket background opacity %",
-      "description": "Tint behind each bracket in its color.",
-      "default": 0,
-      "minimum": 0,
+      "description": "Strength of the bracket/arrow background with 'all'.",
+      "default": 20,
+      "minimum": 1,
       "maximum": 100,
       "group": "3. Backgrounds"
     },
-    "bracketBackgroundExtensions": {
+    "bracketBackgroundMode": {
       "type": "string",
       "title": "Bracket background tint in",
-      "description": "File extensions whose brackets also get a background tint, comma-separated; * = all. Useful where a language server recolors bracket text.",
-      "default": "*",
-      "group": "3. Backgrounds"
-    },
-    "fallbackBackgroundOpacity": {
-      "type": "integer",
-      "title": "Fallback bracket background %",
-      "description": "Languages without a syntax tree (e.g. TOML) cannot take text colors; their brackets get a background tint of this strength instead. 0 = off.",
-      "default": 0,
-      "minimum": 0,
-      "maximum": 100,
+      "description": "Background behind brackets and lambda arrows. none: text colors only. selected: the bracket pair at the caret. all: every bracket and arrow.",
+      "default": "none",
+      "enum": [
+        "none",
+        "selected",
+        "all"
+      ],
       "group": "3. Backgrounds"
     },
     "highlightUnmatched": {

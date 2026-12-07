@@ -8,7 +8,7 @@ fn lexed_brackets(path: &str, text: &str) -> Vec<(char, usize, bool)> {
         .brackets
         .iter()
         .filter(|b| b.ch != crate::scanner::NOT_A_BRACKET)
-        .map(|b| (b.ch, b.depth, b.partner.is_some()))
+        .map(|b| (b.ch, b.depth as usize, b.partner.is_some()))
         .collect()
 }
 
@@ -387,7 +387,7 @@ fn lexed_with(path: &str, text: &str, kinds: Kinds) -> Vec<(char, usize)> {
         .brackets
         .iter()
         .filter(|b| b.ch != crate::scanner::NOT_A_BRACKET)
-        .map(|b| (b.ch, b.depth))
+        .map(|b| (b.ch, b.depth as usize))
         .collect()
 }
 

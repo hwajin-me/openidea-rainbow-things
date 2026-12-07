@@ -1,6 +1,6 @@
 [package]
 name = "openidea-plugin-hwajin-rainbow-things"
-version = "0.13.0"
+version = "0.14.5"
 edition = "2024"
 publish = false
 
@@ -17,7 +17,8 @@ openidea-plugin = { path = "sdk/openidea-plugin" }
 serde_json = "1"
 
 [profile.release]
-opt-level = "s"
+# Speed over size: the plugin re-scans a file on every edit.
+opt-level = 3
 lto = true
 strip = true
 codegen-units = 1

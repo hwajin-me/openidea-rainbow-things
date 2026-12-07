@@ -39,20 +39,13 @@
     "variablesBackgroundMode": {
       "type": "string",
       "title": "Variable backgrounds",
-      "description": "none: text colors only. selected: also tint every occurrence of the variable under the caret. all: tint every variable's background instead of coloring its text.",
+      "description": "none: text colors only. selected: tint every occurrence of the variable under the caret. all: tint every variable (and doc-comment parameters).",
       "enum": [
         "none",
         "selected",
         "all"
       ],
       "default": "none",
-      "group": "1. Coloring"
-    },
-    "variablesBackground": {
-      "type": "boolean",
-      "title": "Variables as background (old)",
-      "description": "Deprecated: use Variable backgrounds instead.",
-      "default": false,
       "group": "1. Coloring"
     },
     "variablesMinLength": {
@@ -102,7 +95,7 @@
     "variablesDocTint": {
       "type": "integer",
       "title": "Doc parameter tint",
-      "description": "Background opacity (%) behind parameter names in doc comments.",
+      "description": "Background opacity (%) behind parameter names in doc comments, with Variable backgrounds 'all'.",
       "default": 45,
       "minimum": 0,
       "maximum": 100,

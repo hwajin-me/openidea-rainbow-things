@@ -54,11 +54,11 @@ pub(crate) struct Bracket {
     /// Editor range using UTF-16 columns.
     pub(crate) range: Range,
     /// Zero-based nesting depth.
-    pub(crate) depth: usize,
+    pub(crate) depth: u32,
     /// Bracket delimiter character.
     pub(crate) ch: char,
     /// Index of the matching bracket in the result list.
-    pub(crate) partner: Option<usize>,
+    pub(crate) partner: Option<u32>,
     /// Matched, but its partner lies outside the scanned lines.
     pub(crate) outside: bool,
     /// Nearest matched enclosing opener, or the sentinel when absent.
@@ -313,7 +313,7 @@ fn scan_brackets_inner<const KEEP: bool>(s: &Scanned, kinds: Kinds, span: std::o
             if KEEP {
                 let range = Range { start: p, end: Position::new(p.line, p.character + 1) };
                 let depth = if kinds.per_kind { open_kinds[kind_of(ch)] - 1 } else { stack.len() - 1 };
-                out.push(Bracket { range, depth, ch, partner: None, outside: false, scope_parent: u32::MAX });
+                out.push(Bracket { range, depth: depth as u32, ch, partner: None, outside: false, scope_parent: u32::MAX });
             }
             continue;
         }
@@ -347,14 +347,14 @@ fn scan_brackets_inner<const KEEP: bool>(s: &Scanned, kinds: Kinds, span: std::o
             match oi {
                 Some(oi) => {
                     partner = Some(oi);
-                    out[oi].partner = Some(out.len());
+                    out[oi].partner = Some(out.len() as u32);
                 }
                 None => outside = true,
             }
         } else {
             unmatched.push((p.line, p.character));
         }
-        out.push(Bracket { range, depth, ch, partner, outside, scope_parent: u32::MAX });
+        out.push(Bracket { range, depth: depth as u32, ch, partner: partner.map(|p| p as u32), outside, scope_parent: u32::MAX });
     }
     if to >= bytes.len() {
         // End of the text: `<` guesses never closed were comparisons too.
@@ -368,7 +368,7 @@ fn scan_brackets_inner<const KEEP: bool>(s: &Scanned, kinds: Kinds, span: std::o
     for (i, bracket) in out.iter_mut().enumerate() {
         bracket.scope_parent = enclosing.last().copied().unwrap_or(u32::MAX);
         if let Some(partner) = bracket.partner {
-            if partner > i { enclosing.push(i as u32); }
+            if partner as usize > i { enclosing.push(i as u32); }
             else { enclosing.pop(); }
         }
     }

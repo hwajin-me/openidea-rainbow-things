@@ -252,6 +252,27 @@ impl Bits {
         self.0[i >> 6] >> (i & 63) & 1 == 1
     }
 
+    /// The first index from `i` (before `n`) whose bit is `set`, or `n`;
+    /// skips whole words that cannot hold one.
+    pub(crate) fn next(&self, i: usize, set: bool, n: usize) -> usize {
+        let mut w = i >> 6;
+        if w >= self.0.len() {
+            return n;
+        }
+        let flip = |x: u64| if set { x } else { !x };
+        let mut bits = flip(self.0[w]) & (u64::MAX << (i & 63));
+        loop {
+            if bits != 0 {
+                return ((w << 6) + bits.trailing_zeros() as usize).min(n);
+            }
+            w += 1;
+            if w >= self.0.len() {
+                return n;
+            }
+            bits = flip(self.0[w]);
+        }
+    }
+
     /// Clear bits `from..to`, a whole word at a time where possible.
     fn clear(&mut self, from: usize, to: usize) {
         if from >= to {
@@ -338,6 +359,34 @@ fn word_before(text: &str, i: usize) -> bool {
     } else {
         char_before(text, i).is_some_and(is_word)
     }
+}
+
+/// Comments of a scan, as editor ranges (UTF-16 columns): runs of skipped
+/// bytes that begin with one of `lang`'s comment openers (strings, also
+/// skipped, begin with a quote). Sorted, disjoint. O(text).
+pub(crate) fn comment_ranges(s: &Scanned, lang: &Lang) -> Vec<Range> {
+    let bytes = s.text.as_bytes();
+    let n = bytes.len();
+    let opens = |i: usize| {
+        let rest = &bytes[i..];
+        lang.line_comments.iter().any(|p| rest.starts_with(p.as_bytes()))
+            || lang.block_comment.is_some_and(|(o, _)| rest.starts_with(o.as_bytes()))
+            || (i == 0 && rest.starts_with(b"#!"))
+    };
+    let mut out = Vec::new();
+    let mut cursor = Cursor::at_line(s.text, 0, 0);
+    // Jump from run to run of skipped bytes, a word of bits at a time;
+    // positions are counted only at the ends of comment runs.
+    let mut i = s.code.next(0, false, n);
+    while i < n {
+        let end = s.code.next(i, true, n);
+        if opens(i) {
+            let start = cursor.at(i);
+            out.push(Range { start, end: cursor.at(end) });
+        }
+        i = s.code.next(end, false, n);
+    }
+    out
 }
 
 /// Classify every byte once; brackets and words both read this.

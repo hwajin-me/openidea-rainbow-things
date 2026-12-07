@@ -20,7 +20,7 @@ fn bg(i: &StyledDecoration) -> &str {
 
 /// Only block decorations: no indents, scope, caret pair or variables.
 fn blocks_only(mock: &MockHost, settings: &[(&str, &str)]) {
-    for (k, v) in [("indents", "false"), ("scopeStyle", "\"none\""), ("caretMatch", "false"), ("variables", "false")] {
+    for (k, v) in [("indents", "false"), ("caretMatch", "false"), ("variables", "false")] {
         mock.set_setting(k, v);
     }
     for (k, v) in settings {
@@ -63,40 +63,19 @@ fn block_fill_current_follows_the_caret_in_the_caret_set() {
 }
 
 #[test]
-fn block_border_all_and_current() {
+fn scope_highlight_wins_over_block_fill() {
     let (mock, mut plugin) = install_and_activate();
-    blocks_only(&mock, &[("blockBorder", "\"all\"")]);
-    let path = open(&mock, &mut plugin, "a.rs", NESTED);
-    let s = static_set(&mock, &path);
-    // Outer: a bar at column 0 on lines 1..=5; inner: column 4 on line 3.
-    let mut bars: Vec<_> = s.iter().map(span).collect();
-    bars.sort();
-    assert_eq!(bars, vec![(1, 0, 1, 1), (2, 0, 2, 1), (3, 0, 3, 1), (3, 4, 3, 5), (4, 0, 4, 1), (5, 0, 5, 1)], "{s:?}");
-    assert!(s.iter().all(|i| i.style.is_empty()), "no underlines for every block");
-    mock.set_setting("blockBorder", "\"current\"");
-    plugin.handle_events(&[Event::Other { kind: "settings-changed".into(), data: String::new() }], &mock.invocation());
-    caret(&mock, &mut plugin, &path, 3, 8);
-    let c = caret_set(&mock, &path);
-    assert_eq!(c.len(), 3, "two underlined braces and one bar: {c:?}");
-    assert!(c[..2].iter().all(|i| i.style == "underline"));
-    assert_eq!(span(&c[2]), (3, 4, 3, 5));
-    assert!(static_set(&mock, &path).is_empty());
-}
-
-#[test]
-fn scope_border_still_matches_its_old_output() {
-    // The shared border helper keeps the scope border's items.
-    let (mock, mut plugin) = install_and_activate();
-    blocks_only(&mock, &[("scopeStyle", "\"highlight+border\""), ("blockFill", "\"current\"")]);
+    blocks_only(&mock, &[("blockFill", "\"current\"")]);
+    set_scope(&mock, "highlight");
     let path = open(&mock, &mut plugin, "a.rs", NESTED);
     caret(&mock, &mut plugin, &path, 3, 8);
     let c = caret_set(&mock, &path);
-    // The scope fill wins over the block fill of the same region (no two
-    // layers), then two underlines, one bar, outer scope bars.
-    assert_eq!(span(&c[0]), (3, 8, 3, 10));
-    assert!(c[1..3].iter().all(|i| i.style == "underline"), "{c:?}");
-    assert_eq!(span(&c[3]), (3, 4, 3, 5));
-    assert!(c[4..].iter().all(|i| i.range.start.character == 0), "{c:?}");
+    // Rows 2..=4 (`if x {` .. `}`) boxed; the block fill adds nothing there.
+    assert!(c.iter().all(|i| (2..=4).contains(&i.range.start.line)), "{c:?}");
+    assert!(c.iter().all(|i| i.range.start.line >= 2), "nothing above the `if` row: {c:?}");
+    let padded: Vec<_> = c.iter().filter(|i| i.after.is_some()).map(|i| i.range.start.line).collect();
+    assert_eq!(padded, [2, 3, 4], "each row reaches the box edge");
+    assert_eq!(overlaps(&c), Vec::new());
 }
 
 #[test]
@@ -104,7 +83,7 @@ fn variable_background_selected_tints_only_the_caret_name() {
     let (mock, mut plugin) = install_and_activate();
     mock.set_setting("indents", "false");
     mock.set_setting("caretMatch", "false");
-    mock.set_setting("scopeStyle", "\"none\"");
+    set_scope(&mock, "\"none\"");
     mock.set_setting("variablesBackgroundMode", "\"selected\"");
     let path = open(&mock, &mut plugin, "a.rs", "let foo = 1;\nlet bar = foo + foo;\nbar(foo)\n");
     assert!(static_set(&mock, &path).is_empty(), "no static variable backgrounds");
@@ -121,31 +100,39 @@ fn variable_background_selected_tints_only_the_caret_name() {
 }
 
 #[test]
-fn variable_background_all_and_old_boolean_migration() {
+fn variable_background_modes() {
     let (mock, mut plugin) = install_and_activate();
-    let load = |mock: &MockHost, mode: Option<&str>, old: bool| {
+    let load = |mock: &MockHost, mode: Option<&str>| {
         mock.set_setting("variablesBackgroundMode", &mode.map_or("\"\"".into(), |m| format!("\"{m}\"")));
-        mock.set_setting("variablesBackground", if old { "true" } else { "false" });
         Settings::load().var_bg
     };
-    assert_eq!(load(&mock, None, false), Reach::Off);
-    assert_eq!(load(&mock, None, true), Reach::All, "old switch on, mode unset");
-    assert_eq!(load(&mock, Some("none"), true), Reach::All, "mode at its default: the old switch wins");
-    assert_eq!(load(&mock, Some("selected"), true), Reach::Caret, "a picked mode wins");
-    assert_eq!(load(&mock, Some("all"), false), Reach::All);
-    // `all` keeps the old look: background tints, no text colors.
+    assert_eq!(load(&mock, None), Reach::Off, "default: no variable background");
+    mock.set_setting("variablesBackground", "true");
+    assert_eq!(load(&mock, None), Reach::Off, "the removed old switch is ignored");
+    assert_eq!(load(&mock, Some("selected")), Reach::Caret);
+    assert_eq!(load(&mock, Some("all")), Reach::All);
     mock.set_setting("indents", "false");
-    load(&mock, None, true);
-    let path = open(&mock, &mut plugin, "a.rs", "let foo = 1;\nlet bar = foo;\n");
-    let s = static_set(&mock, &path);
-    assert_eq!(s.len(), 3, "{s:?}");
-    assert!(plugin.files[&path].words.is_empty());
+    mock.set_setting("caretMatch", "false");
+    let src = "/// `foo` doc\nfn f(foo: i32) {\nlet bar = foo;\n}\n";
+    let bgs = |mock: &MockHost, path: &str| all_styled(mock, path).into_iter().filter(|i| i.colors.as_ref().is_some_and(|c| c.background.is_some())).count();
+    load(&mock, Some("none"));
+    let path = open(&mock, &mut plugin, "a.rs", src);
+    caret(&mock, &mut plugin, &path, 2, 11);
+    assert_eq!(bgs(&mock, &path), 0, "none: no variable or doc-parameter backgrounds");
+    load(&mock, Some("selected"));
+    plugin.handle_events(&[Event::Other { kind: "settings-changed".into(), data: String::new() }], &mock.invocation());
+    caret(&mock, &mut plugin, &path, 2, 4);
+    caret(&mock, &mut plugin, &path, 2, 11);
+    assert!(bgs(&mock, &path) > 0 && static_set(&mock, &path).is_empty(), "selected: only the caret's variable");
+    load(&mock, Some("all"));
+    plugin.handle_events(&[Event::Other { kind: "settings-changed".into(), data: String::new() }], &mock.invocation());
+    assert!(static_set(&mock, &path).len() >= 3, "all: every variable tinted");
 }
 
 #[test]
 fn caret_moves_only_touch_the_caret_set() {
     let (mock, mut plugin) = install_and_activate();
-    blocks_only(&mock, &[("blockFill", "\"all\""), ("blockBorder", "\"current\""), ("variables", "true"), ("variablesBackgroundMode", "\"selected\"")]);
+    blocks_only(&mock, &[("blockFill", "\"current\""), ("indents", "true"), ("indentCurrentStyle", "\"off\""), ("variables", "true"), ("variablesBackgroundMode", "\"selected\"")]);
     let path = open(&mock, &mut plugin, "a.rs", &NESTED.repeat(30));
     caret(&mock, &mut plugin, &path, 3, 8);
     assert!(!static_set(&mock, &path).is_empty());
@@ -166,7 +153,7 @@ fn caret_moves_only_touch_the_caret_set() {
 #[test]
 fn block_items_respect_max_items_on_a_big_file() {
     let (mock, mut plugin) = install_and_activate();
-    blocks_only(&mock, &[("blockFill", "\"all\""), ("blockBorder", "\"all\"")]);
+    blocks_only(&mock, &[("blockFill", "\"all\"")]);
     // Deep nesting: many fill segments and many bars per line.
     let unit = "fn f() {\n    if a {\n        if b {\n            if c {\n                x;\n            }\n        }\n    }\n}\n";
     let text = unit.repeat(20_000);
@@ -187,7 +174,7 @@ fn block_items_respect_max_items_on_a_big_file() {
 #[test]
 fn huge_file_blocks_stay_in_the_window() {
     let (mock, mut plugin) = install_and_activate();
-    blocks_only(&mock, &[("blockFill", "\"all\""), ("blockBorder", "\"current\"")]);
+    blocks_only(&mock, &[("blockFill", "\"all\"")]);
     let mut text = String::from("x\nfn outer() {\n");
     while text.len() < HUGE_BYTES + 100_000 {
         text.push_str("    if a {\n        b;\n    }\n");
@@ -213,9 +200,6 @@ fn huge_file_blocks_stay_in_the_window() {
     assert!(s.iter().any(|i| span(i) == (line, 8, line, 10)), "the caret's inner block filled");
     assert!(s.iter().all(|i| i.range.start.line == i.range.end.line), "per-line items");
     assert_eq!(overlaps(&s), Vec::new(), "one layer per cell");
-    let c = caret_set(&mock, &path);
-    assert_eq!(c.len(), 3, "current block border: {c:?}");
-    assert_eq!(span(&c[2]), (line, 4, line, 5));
 }
 
 #[test]
@@ -244,20 +228,17 @@ fn window_inside_a_block_keeps_the_enclosing_block() {
 }
 
 #[test]
-fn skip_top_level_blocks_leaves_the_leftmost_column_plain() {
-    let text = "fn a() {\n    if x {\n        y();\n    }\n}\n";
-    let count = |skip: &str| {
+fn skip_top_level_blocks_leaves_top_level_unfilled() {
+    let text = "fn a() {\n    b();\n    if x {\n        y();\n    }\n}\n";
+    let lines = |skip: &str| {
         let (mock, mut plugin) = install_and_activate();
-        blocks_only(&mock, &[("blockFill", "\"all\""), ("blockBorder", "\"all\""), ("blockSkipTopLevel", skip)]);
+        blocks_only(&mock, &[("blockFill", "\"all\""), ("blockSkipTopLevel", skip)]);
         let path = open(&mock, &mut plugin, "a.rs", text);
-        let s = static_set(&mock, &path);
-        (s.len(), s.iter().any(|i| i.range.start.character == 0 && i.range.start.line > 0))
+        static_set(&mock, &path).iter().map(|i| i.range.start.line).collect::<std::collections::BTreeSet<_>>()
     };
-    let (all, left) = count("false");
-    let (skipped, left_skipped) = count("true");
-    assert!(left, "top-level border bar at column 0 by default");
-    assert!(!left_skipped, "no column-0 bar when skipping top level");
-    assert!(skipped > 0 && skipped < all, "inner block still drawn: {skipped} of {all}");
+    assert!(lines("false").contains(&1), "the fn block filled by default");
+    let skipped = lines("true");
+    assert!(!skipped.contains(&1) && skipped.contains(&3), "only the inner block when skipping top level: {skipped:?}");
 }
 
 /// Cells painted by more than one background item.
@@ -276,6 +257,7 @@ fn overlaps(items: &[StyledDecoration]) -> Vec<(u32, u32)> {
 
 /// Nested blocks with blank lines, a closure and a shared column (`{{`).
 const DEEP: &str = "fn f(a: u8) {\n    let total = a;\n\n    if a > 1 {\n        let v = total + a;\n        for i in 0..v {\n            g(i, total);\n        }\n    }\n    {{\n        total\n    }}\n}\n";
+
 
 #[test]
 fn per_line_fill_starts_at_the_text_and_skips_blank_lines() {
@@ -303,7 +285,7 @@ fn per_line_fill_starts_at_the_text_and_skips_blank_lines() {
 #[test]
 fn no_cell_gets_two_background_layers() {
     let (mock, mut plugin) = install_and_activate();
-    let common = [("indents", "true"), ("indentHighlightCurrent", "false"), ("caretMatch", "false"), ("scopeStyle", "\"none\""), ("blockBorder", "\"all\""), ("variablesBackgroundMode", "\"selected\"")];
+    let common = [("indents", "true"), ("indentCurrentStyle", "\"off\""), ("caretMatch", "false"), ("variablesBackgroundMode", "\"selected\"")];
     for (k, v) in common {
         mock.set_setting(k, v);
     }
@@ -322,13 +304,14 @@ fn no_cell_gets_two_background_layers() {
     // Caret-set fills (current block, scope highlight) go around the
     // selected variable, the static tints and each other.
     mock.set_setting("blockFill", "\"current\"");
-    mock.set_setting("scopeStyle", "\"highlight\"");
+    set_scope(&mock, "\"highlight\"");
+    mock.set_setting("scopeTarget", "\"bracket\"");
     plugin.handle_events(&[Event::Other { kind: "settings-changed".into(), data: String::new() }], &mock.invocation());
     caret(&mock, &mut plugin, &path, 6, 18);
     let mut all = static_set(&mock, &path);
     let c = caret_set(&mock, &path);
     assert!(c.iter().any(|i| i.range.start.line == 4), "current block filled: {c:?}");
-    assert!(c.iter().any(|i| i.range.start.line == 6 && i.range.start.character == 14), "scope highlight inside g(...): {c:?}");
+    assert!(c.iter().any(|i| i.range.start.line == 6 && i.after.is_some()), "scope highlight on the caret's row: {c:?}");
     all.extend(c);
     assert_eq!(overlaps(&all), Vec::new(), "static and caret sets together: {all:?}");
 }
@@ -336,7 +319,7 @@ fn no_cell_gets_two_background_layers() {
 #[test]
 fn per_line_block_items_respect_max_items_with_indents() {
     let (mock, mut plugin) = install_and_activate();
-    blocks_only(&mock, &[("blockFill", "\"all\""), ("blockBorder", "\"all\""), ("indents", "true")]);
+    blocks_only(&mock, &[("blockFill", "\"all\""), ("indents", "true")]);
     let text = DEEP.repeat(15_000);
     let path = open(&mock, &mut plugin, "big.rs", &text);
     let line = 13 * 7_000 + 6;

@@ -40,7 +40,7 @@ fn lambdas_per_language() {
 fn kotlin_file_publishes_arrows() {
     let (mock, mut plugin) = install_and_activate();
     mock.set_setting("preset", "\"comfort\"");
-    mock.set_setting("bracketBackgroundExtensions", "\"*\"");
+    mock.set_setting("bracketBackgroundMode", "\"all\"");
     plugin.settings = None;
     let text = "fun main() {\n    val xs = listOf(1).map { x -> x * 2 }.filter(fun(y: Int): Boolean { return y > 2 })\n}\n";
     let path = open(&mock, &mut plugin, "demo.kt", text);

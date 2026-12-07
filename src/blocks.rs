@@ -1,4 +1,4 @@
-//! `{}` block regions, computed once per scan for block fills and borders.
+//! `{}` block regions, computed once per scan for block fills.
 //!
 //! Fills of every block must not stack into an opaque color, so each block
 //! owns only its own region: its interior minus the interiors of the blocks
@@ -6,7 +6,7 @@
 //! over the sorted brackets with a stack of open blocks yields these
 //! segments already sorted and disjoint, in O(n). Rendering splits each
 //! segment into one item per line, from the line's text start (never over
-//! indentation) to its end, so fills never stack with indent tints or bars.
+//! indentation) to its end, so fills never stack with indent tints.
 
 use openidea_plugin::{Position, Range};
 
@@ -40,9 +40,6 @@ pub(crate) struct Blocks {
     /// Disjoint fill segments sorted by position, with their block index.
     /// Sorted and disjoint, they are sorted by their ends too.
     pub(crate) fill: Vec<(Range, u32)>,
-    /// Upper bound of border bar lines over all blocks (lines strictly
-    /// between each block's brackets).
-    pub(crate) bar_lines: usize,
     /// Upper bound of per-line fill items: the lines each segment spans.
     pub(crate) fill_lines: usize,
 }
@@ -53,7 +50,7 @@ impl Blocks {
     /// above the window and a `{` closed below it are blocks clipped at the
     /// window's scanned edges. Segments are only built when `fill` is set.
     /// `seed` is the open stack at `start` (outermost first): blocks
-    /// opened above the scan keep their real `{` position, so borders sit at
+    /// opened above the scan keep their real `{` position, so fills start at
     /// their column, and blocks spanning the whole scan are blocks too.
     pub(crate) fn build(brackets: &[Bracket], seed: &[Open], start: Position, end: Position, fill: bool) -> Self {
         let mut list = Vec::new();
@@ -95,8 +92,8 @@ impl Blocks {
         };
         for (i, b) in brackets.iter().enumerate() {
             match b.ch {
-                '{' if b.partner.is_some_and(|p| p > i) || b.partner.is_none() && b.outside => {
-                    let close = b.partner.map_or(Range { start: end, end }, |p| brackets[p].range);
+                '{' if b.partner.is_some_and(|p| p as usize > i) || b.partner.is_none() && b.outside => {
+                    let close = b.partner.map_or(Range { start: end, end }, |p| brackets[p as usize].range);
                     let parent = stack.last().map_or(NO_BLOCK, |t| t.0);
                     if let Some(&(top, from)) = stack.last() {
                         emit(from, b.range.end, top);
@@ -118,9 +115,8 @@ impl Blocks {
         if let Some(&(top, from)) = stack.last() {
             emit(from, end, top);
         }
-        let bar_lines = list.iter().map(|b| (b.close.start.line - b.open.start.line).saturating_sub(1) as usize).sum();
         let fill_lines = segments.iter().map(|(r, _)| (r.end.line - r.start.line) as usize + 1).sum();
-        Blocks { list, fill: segments, bar_lines, fill_lines }
+        Blocks { list, fill: segments, fill_lines }
     }
 
     /// The innermost block enclosing (or touching) `at`: O(log n) plus the
@@ -139,23 +135,6 @@ impl Blocks {
         }
     }
 
-    /// Blocks overlapping lines `lo..=hi`: those enclosing line `lo` (the
-    /// ancestors of the last block opened above it) and those opened inside.
-    pub(crate) fn overlapping(&self, lo: u32, hi: u32) -> impl Iterator<Item = usize> + '_ {
-        let first = self.list.partition_point(|b| b.open.start.line < lo);
-        let mut above = Vec::new();
-        let mut i = first.checked_sub(1).map_or(NO_BLOCK, |i| i as u32);
-        while i != NO_BLOCK {
-            let b = &self.list[i as usize];
-            if b.close.start.line >= lo {
-                above.push(i as usize);
-            }
-            i = b.parent;
-        }
-        let inside = self.list[first..].iter().take_while(move |b| b.open.start.line <= hi).count();
-        above.into_iter().rev().chain(first..first + inside)
-    }
-
     /// Fill segments overlapping lines `lo..=hi`, as a slice range.
     pub(crate) fn fill_in(&self, lo: u32, hi: u32) -> std::ops::Range<usize> {
         let from = self.fill.partition_point(|(r, _)| r.end.line < lo);
@@ -168,15 +147,4 @@ impl Blocks {
         self.fill[self.fill_in(lo, hi)].iter().map(|(r, _)| (r.end.line.min(hi) + 1).saturating_sub(r.start.line.max(lo)) as usize).sum()
     }
 
-    /// Upper bound of border bar lines of the blocks within lines `lo..=hi`.
-    pub(crate) fn bars_in(&self, lo: u32, hi: u32) -> usize {
-        self.overlapping(lo, hi)
-            .map(|i| {
-                let b = &self.list[i];
-                let top = (b.open.start.line + 1).max(lo);
-                let bottom = b.close.start.line.min(hi + 1);
-                bottom.saturating_sub(top) as usize
-            })
-            .sum()
-    }
 }

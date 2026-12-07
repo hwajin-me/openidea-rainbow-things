@@ -8,7 +8,7 @@ pub(super) fn install_and_activate() -> (MockHost, RainbowThings) {
     let mock = MockHost::install().with_capabilities(&["project.read", "editor.read", "events"]);
     mock.add_project(ROOT);
     // Most tests check text colors; backgrounds only where a test asks.
-    mock.set_setting("bracketBackgroundExtensions", "\"py,pyi,pyw\"");
+    mock.set_setting("bracketBackgroundMode", "\"python\"");
     mock.set_setting("preset", "\"none\"");
     // Most tests were written for one shared depth across bracket kinds.
     mock.set_setting("bracketDepthPerKind", "false");
@@ -131,4 +131,12 @@ pub(super) fn measure_peak<R>(f: impl FnOnce() -> R) -> (R, usize) {
     let r = f();
     TRACK.set(false);
     (r, PEAK.get().max(0) as usize)
+}
+
+/// Set the scope checkboxes from a `+`-joined list (`highlight+indent`, `none`).
+pub(super) fn set_scope(mock: &MockHost, style: &str) {
+    let style = style.trim_matches('"');
+    for (key, name) in [("scopeHighlight", "highlight"), ("scopeIndent", "indent"), ("scopeRestrain", "restrain")] {
+        mock.set_setting(key, if style.split('+').any(|p| p == name) { "true" } else { "false" });
+    }
 }

@@ -13,6 +13,10 @@ fn parse_caret(data: &str) -> Option<(String, u32, u32, bool)> {
     ))
 }
 
+/// Closed files whose state may linger (missed close events) before a
+/// file open prunes every state the host has no editor for.
+const STALE_SLACK: usize = 8;
+
 impl RainbowThings {
     /// Index a piece more of each huge file; once one is fully indexed its
     /// window is rebuilt, so brackets that never close get the error color.
@@ -56,6 +60,18 @@ impl RainbowThings {
         for event in events {
             match event {
                 Event::FileOpened(path) => {
+                    // A missed or ambiguous close event would keep a closed
+                    // file's state for the whole session: past a few extra
+                    // files, drop every file the host no longer has open.
+                    if self.files.len() > STALE_SLACK {
+                        let editors = open.get_or_insert_with(|| host::open_editors().map(|e| e.into_iter().map(|e| e.path).collect()).unwrap_or_default());
+                        if self.files.len() > editors.len() + STALE_SLACK {
+                        let stale: Vec<String> = self.files.keys().filter(|p| *p != path && !editors.contains(p)).cloned().collect();
+                            for p in stale {
+                                self.forget(&p);
+                            }
+                        }
+                    }
                     // A reopened editor starts without our decorations:
                     // forget what was published so it is sent again.
                     if let Some(st) = self.files.get_mut(path.as_str()) {

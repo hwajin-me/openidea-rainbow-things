@@ -7,8 +7,7 @@ impl RainbowThings {
         let settings = self.settings_for_path(path);
         let ext = crate::settings::file_ext(path);
         let Some(state) = self.files.get_mut(path) else { return };
-        let forced = !crate::settings::is_prose_ext(&ext)
-            && (settings.bg_extensions.iter().any(|e| e == "*" || *e == ext) || state.huge.is_some());
+        let forced = !crate::settings::is_prose_ext(&ext) && (state.huge.is_some() || crate::settings::tints_brackets(&ext));
         let items = Self::caret_items(&settings, state, forced);
         let digest = digest(&items);
         if state.caret_published == Some(digest) {
@@ -29,9 +28,7 @@ impl RainbowThings {
         let ext = crate::settings::file_ext(path);
         // Huge files get no syntax marks (the host turns code insight off),
         // so their brackets are always shown as tints.
-        let forced = !crate::settings::is_prose_ext(&ext)
-            && (settings.bg_extensions.iter().any(|e| e == "*" || *e == ext)
-                || self.files.get(path).is_some_and(|s| s.huge.is_some()));
+        let forced = !crate::settings::is_prose_ext(&ext) && (state.huge.is_some() || crate::settings::tints_brackets(&ext));
         let marked = self.marked.contains(path) && !forced;
         let items = Self::styled_items(&settings, state, marked, forced);
         let n = items.len();

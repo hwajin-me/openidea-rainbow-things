@@ -25,7 +25,7 @@ pub(super) fn enclosing_at(brackets: &[Bracket], i: usize, at: (u32, u32)) -> Op
     let mut candidate = Some(i);
     while let Some(i) = candidate {
         let b = &brackets[i];
-        if let Some(p) = b.partner.filter(|p| *p > i) {
+        if let Some(p) = b.partner.map(|p| p as usize).filter(|p| *p > i) {
             let end = brackets[p].range.end;
             if at <= (end.line, end.character) { return Some(i); }
         }
@@ -60,7 +60,7 @@ mod lookup_tests {
             for col in 0..=text.len() as u32 {
                 let mut best: Option<usize> = None;
                 for (i, b) in brackets.iter().enumerate() {
-                    let Some(p) = b.partner.filter(|p| *p > i) else { continue };
+                    let Some(p) = b.partner.map(|p| p as usize).filter(|p| *p > i) else { continue };
                     if b.range.start.character <= col && col <= brackets[p].range.end.character
                         && best.is_none_or(|o| brackets[o].depth < b.depth) {
                         best = Some(i);

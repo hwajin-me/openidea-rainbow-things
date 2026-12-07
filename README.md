@@ -6,10 +6,10 @@ Inspired by [Rainbow Brackets](https://plugins.jetbrains.com/plugin/10080-rainbo
 
 ## Features
 
-- **Brackets & Lambdas**: `()`, `[]`, `{}`, generic `<>`, arrows (`=>`, `->`), closure pipes (`|x|`), and anonymous function keywords colored by depth.
+- **Brackets & Lambdas**: `()`, `[]`, `{}`, generic `<>`, arrows (`=>`, `->`), closure pipes (`|x|`), and anonymous function keywords colored by depth. Optional backgrounds (none / caret pair / all); Python gets bracket tints automatically.
 - **Indents**: Rainbow blocks or 1-column guides, current indent guide, wrong-indent highlight, ignore-line prefixes.
 - **Variables**: Stable per-name colors with neighbor separation, doc-comment parameter matching, optional selected/all background tints.
-- **Scope & Blocks**: Matching bracket pair, enclosing bracket or HTML/XML/JSX tag scope highlight/border/dim (per-file commands), `{}` block fill and border.
+- **Scope & Blocks**: Matching bracket pair; the enclosing `{ }` block (or HTML/XML/JSX tag) highlighted over its whole rows, its indents lit, or everything outside dimmed (also per-file commands); none inside comments. `{}` block fill.
 - **Tags**: Optional HTML/XML/JSX tag name coloring.
 - **Presets**: `reference` (default), `comfort`, `comfort-light`, `night`, `minimal`, `focus`, `intellij`, `ocean`, `forest`, `nord`, `dracula`, `catppuccin`, `gruvbox`, `solarized-light`, `colorblind`, `vivid`.
 - **Large files**: Windowed incremental indexing for files over 4 MB.

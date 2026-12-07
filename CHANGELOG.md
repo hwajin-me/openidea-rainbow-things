@@ -1,5 +1,45 @@
 # Changelog
 
+## 0.14.5
+
+- Memory: an open file's state takes ~40% less (about 5.8 MB instead of 9.5 MB per 1 MB of source): brackets are 40 bytes instead of 56, vectors kept between scans give back spare capacity, the line table is sized from the real line count, and the selected-variable index no longer copies every word's color.
+- Memory leak guard: a missed or ambiguous `file-closed` event no longer keeps a closed file's state for the session; past 8 extra states, opening a file drops every state the host has no editor for.
+- README lists the current scope, background and Python behavior.
+
+## 0.14.4
+
+- Removed **Block border** (`blockBorder`, `blockBorderOpacity`): it drew one-column bars, not border lines, which the editor cannot draw.
+- Python (`.py`, `.pyi`, `.pyw`) brackets and arrows get a background tint automatically (`bracketTintOpacity`): Python's highlighting paints over plugin text colors, so with no background they showed no rainbow at all. Variables there keep no background unless chosen.
+- Removed dead code left by the 0.14.0 background options (fallback tints for unmarked files and per-extension tint lists); descriptions of `indentCurrentStyle` and `variablesDocTint` now say when they apply.
+
+## 0.14.3
+
+- Removed the scope **Border** option (`scopeBorder`, `scopeBorderStrength`) and the 0.14.2 test setting `scopeBorderStyle`: editor decorations have no border or outline style (the style tried in the editor painted only a background over the text), so a 1px border cannot be drawn. Highlight, Indent and Restrain remain.
+
+## 0.14.2 (local test build)
+
+- Test: `scopeBorderStyle` (Border style) applies an editor decoration style (search, highlight, info, warning, error, added, modified, removed, typo, weak, underline; `-rows` for one per row) over the block instead of the left bar, to find a style the editor draws as a 1px box. `bar` keeps the 0.14.1 left bar.
+
+## 0.14.1
+
+- Scope **Border** is a one-cell bar down column 0 on every row of the block (a `▎` glyph on blank rows) with the `{` `}` pair tinted. The solid `{`/`}` rows, padding and underlines are gone: editor decorations have no box or line style, and text labels shift with inlay hints, so a full frame could not stay straight.
+
+## 0.14.0
+
+- Scope highlight now covers the code block around the caret/selection: new `scopeTarget` select: `block` (default) or `bracket` (innermost pair, the old behaviour).
+- Scope highlight is checkboxes instead of the `scopeStyle` select: **Highlight** (every row of the block tinted to one right edge), **Indent** (every row's whole indentation lit), **Restrain** (dim outside). Any combination works; all off by default.
+- `scopeTarget: block` only takes a `{ }` block spanning lines: nothing inside a call's `( )` alone, a one-line `{ … }`, or where there is no block.
+- No block highlight while the caret (or selection start) is in a comment.
+- Performance (CPU): an edit of a 32k-line file re-renders in ~10.5 ms instead of ~16 ms; a 3 MB TSX edit rescan ~53 ms instead of ~105 ms (native). Release builds use `opt-level = 3` instead of `"s"` (wasm 541 → 591 KB); comment spans are found a 64-bit word at a time; the selected-variable index walks the words once and groups them with a counting sort; indent-unit detection no longer reads whole lines and stops after 10,000 lines.
+- Removed the redundant `scopeBackground` toggle.
+- **No backgrounds by default.** `bracketBackgroundMode` (brackets and arrows) and `variablesBackgroundMode` both offer none (default) / selected (the caret pair or the caret's variable) / all. The caret pair keeps its underline without a background; doc-comment parameter tints show only with variables `all`.
+- Removed `bracketBackgroundExtensions`, `fallbackBackgroundOpacity` and the old `variablesBackground` switch: only huge files (no syntax marks) still fall back to bracket tints.
+- `indentCurrentStyle` select replaces `indentHighlightCurrent`: off / guide (one-column line, as before) / full (paints the whole indent of each line in the caret's block).
+
+## 0.13.1
+
+- Fixed brackets always drawn as background tints without text colors: `bracketBackgroundExtensions` defaulted to `*`, forcing tint mode in every file. Default is now `py,pyi,pyw`.
+
 ## 0.13.0
 
 - **Upstream plugin defaults**: aligned defaults with Rainbow Brackets (`rainbow-brackets` Darcula palette, 5 depth levels, `tagNames: false`, on-demand scope), Indent Rainbow (`indent-rainbow-pastel` palette, `indentsReach: all`, 15% opacity, `#802020` error at 30%, ignore `//, *`), and Rainbow Variable (`variablesColorMode: palette`).

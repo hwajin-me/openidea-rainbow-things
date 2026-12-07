@@ -112,12 +112,12 @@ impl RainbowThings {
         match self.scope_modes.get(path).copied() {
             Some(1) => {
                 let mut s = (*base).clone();
-                (s.scope, s.scope_fill, s.scope_border, s.scope_restrain) = (true, true, true, false);
+                (s.scope, s.scope_fill, s.scope_restrain) = (true, true, false);
                 Rc::new(s)
             }
             Some(2) => {
                 let mut s = (*base).clone();
-                (s.scope, s.scope_fill, s.scope_border, s.scope_restrain) = (true, false, false, true);
+                (s.scope, s.scope_fill, s.scope_restrain) = (true, false, true);
                 Rc::new(s)
             }
             _ => base,
@@ -142,7 +142,9 @@ impl RainbowThings {
             self.render(path);
         }
         let Some(state) = self.files.get_mut(path) else { return };
+        let was_in_comment = state.caret_pos.is_some_and(|(l, c)| state.in_comment(l, c));
         state.caret_pos = Some((line, col));
+        let comment_changed = was_in_comment != state.in_comment(line, col);
         let mut rebuilt = false;
         if let Some(h) = &mut state.huge {
             let (a, b) = h.built;
@@ -179,6 +181,7 @@ impl RainbowThings {
             && now == state.caret
             && scope == state.scope
             && tag_scope == state.tag_scope
+            && !comment_changed
             && state.published_marked == self.marked.contains(path)
         {
             return;

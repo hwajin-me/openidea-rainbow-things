@@ -93,6 +93,7 @@ fn large_files_publish_a_window_around_the_caret() {
 fn dense_window_stays_centered_on_the_caret() {
     let (mock, mut plugin) = install_and_activate();
     mock.set_setting("variables", "false");
+    mock.set_setting("bracketBackgroundMode", "\"all\"");
     mock.set_setting("bracketBackgroundOpacity", "30");
     // About 20 brackets a line: 1,200 lines would be far over the limit.
     let text = "f((a[1]), (b[2]), {c}, (d[3]), [e], (g))\n".repeat(20000);
@@ -241,7 +242,7 @@ fn profile_full_rescan_loop() {
 /// Depth and character of every bracket in a full scan of `slice`, by column.
 fn slice_depths(slice: &str, path: &str) -> HashMap<u32, (char, usize)> {
     let scanned = scanner::scan(slice, &Lang::for_path(path), Skip::default());
-    scanner::scan_brackets_in(&scanned, Kinds::default()).iter().map(|b| (b.range.start.character, (b.ch, b.depth))).collect()
+    scanner::scan_brackets_in(&scanned, Kinds::default()).iter().map(|b| (b.range.start.character, (b.ch, b.depth as usize))).collect()
 }
 
 /// Most bytes one span build may scan: up to a mark, then the span.
@@ -264,7 +265,7 @@ fn check_span(plugin: &RainbowThings, path: &str, text: &str, prefix: &str, unit
         assert_eq!(b.range.start.line, 0);
         assert_eq!(text.as_bytes()[at as usize] as char, b.ch, "bracket position {at}");
         if at >= p && (at as usize) < text.len() - 16 {
-            assert_eq!((b.ch, b.depth), full[&(p + u + (at - p) % u)], "depth at {at}");
+            assert_eq!((b.ch, b.depth as usize), full[&(p + u + (at - p) % u)], "depth at {at}");
         }
         assert!(b.partner.is_some() || b.outside, "matched at {at}");
     }
@@ -315,7 +316,7 @@ fn minified_single_line_is_colored_around_the_caret() {
     assert!(all_styled(&mock, &path).len() < crate::MAX_ITEMS);
     // At the end of the line the closers match the prefix's openers.
     caret(&mock, &mut plugin, &path, 0, text.len() as u32 - 1);
-    let tail: Vec<(char, usize)> = plugin.files[&path].brackets.iter().rev().take(6).map(|b| (b.ch, b.depth)).collect();
+    let tail: Vec<(char, usize)> = plugin.files[&path].brackets.iter().rev().take(6).map(|b| (b.ch, b.depth as usize)).collect();
     assert_eq!(tail, [(')', 0), ('(', 0), (')', 0), ('}', 1), ('}', 2), (']', 3)]);
 }
 
@@ -403,10 +404,10 @@ fn bench_all_features() {
     let (mock, mut plugin) = install_and_activate();
     for (k, v) in [
         ("preset", "none"), ("maxFileSize", "100000000"), ("variablesBackgroundMode", "all"),
-        ("blockFill", "all"), ("blockBorder", "all"),
+        ("blockFill", "all"),
         ("bracketBackgroundOpacity", "35"), ("fallbackBackgroundOpacity", "25"), ("angleBracketsMode", "all"),
         ("indentOpacity", "20"), ("indentCurrentOpacity", "40"), ("indentErrorOpacity", "50"),
-        ("scopeStyle", "highlight+border"), ("caretMatchStyle", "inverse"),
+        ("scopeHighlight", "true"), ("caretMatchStyle", "inverse"),
     ] {
         mock.set_setting(k, v);
     }
@@ -433,4 +434,50 @@ fn bench_all_features() {
         let edits = t.elapsed() / rounds;
         eprintln!("{name} {} MB: open {opened:?}, caret+marks {carets:?}, edit rescan {edits:?}, styled {}", size / 1_000_000, all_styled(&mock, &path).len());
     }
+}
+
+#[test]
+#[ignore]
+fn bench_typical_file_edits_and_caret() {
+    let (mock, mut plugin) = install_and_activate();
+    for (k, v) in [("scopeHighlight", "true"), ("scopeIndent", "true"), ("variablesBackgroundMode", "\"selected\"")] {
+        mock.set_setting(k, v);
+    }
+    plugin.reload_settings();
+    let unit = "    /// Sum the rows.\n    fn total(items: &[Row], count: usize) -> u64 {\n        let mut sum = 0;\n        for item in items.iter().filter(|r| r.qty > count) {\n            if item.qty > 0 { sum += item.price * item.qty; } // add\n        }\n        sum\n    }\n";
+    let text = format!("impl Rows {{\n{}}}\n", unit.repeat(4000));
+    let t = std::time::Instant::now();
+    let path = open(&mock, &mut plugin, "mid.rs", &text);
+    eprintln!("open 32k lines: {:?}", t.elapsed());
+    let t = std::time::Instant::now();
+    for i in 0..20u32 {
+        let edited = text.replacen("sum += item", &format!("sum += {i} + item"), 1);
+        mock.open_editor(&path, "rust", &edited, &[]);
+        plugin.render(&path);
+    }
+    eprintln!("edit re-render x20: {:?}", t.elapsed() / 20);
+    let t = std::time::Instant::now();
+    for i in 0..500u32 {
+        caret(&mock, &mut plugin, &path, 1000 + (i * 7) % 3000, 12);
+    }
+    eprintln!("caret move x500: {:?}", t.elapsed() / 500);
+}
+
+#[test]
+#[ignore]
+fn bench_memory_report() {
+    let (mock, mut plugin) = install_and_activate();
+    for (k, v) in [("scopeHighlight", "true"), ("variablesBackgroundMode", "\"selected\"")] { mock.set_setting(k, v); }
+    plugin.reload_settings();
+    let unit = "    /// Sum the rows.\n    fn total(items: &[Row], count: usize) -> u64 {\n        let mut sum = 0;\n        for item in items.iter().filter(|r| r.qty > count) {\n            if item.qty > 0 { sum += item.price * item.qty; } // add\n        }\n        sum\n    }\n";
+    let text = format!("impl Rows {{\n{}}}\n", unit.repeat(4000));
+    let path = open(&mock, &mut plugin, "mid.rs", &text);
+    caret(&mock, &mut plugin, &path, 100, 12);
+    let st = &plugin.files[&path];
+    macro_rules! rep { ($($f:ident),*) => { $( eprintln!("{:>12} len {:>8} cap {:>8} elem {:>3}B -> {:>9} B", stringify!($f), st.$f.len(), st.$f.capacity(), std::mem::size_of_val(&st.$f[0]), st.$f.capacity() * std::mem::size_of_val(&st.$f[0])); )* } }
+    rep!(brackets, words, indents, lines, comments);
+    eprintln!("arrows {} doc_words {} backgrounds {} tag_pairs {}", st.arrows.len(), st.doc_words.len(), st.backgrounds.len(), st.tag_pairs.len());
+    eprintln!("var_sel at len {} cap {} by_name cap {}", st.var_sel.at.len(), st.var_sel.at.capacity(), st.var_sel.by_name.capacity());
+    eprintln!("blocks list {} fill {}", st.blocks.list.len(), st.blocks.fill.len());
+    eprintln!("text bytes {}", text.len());
 }

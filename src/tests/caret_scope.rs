@@ -7,14 +7,22 @@ fn bracket_at_caret() {
 }
 
 #[test]
-fn caret_pair_is_tinted_by_default() {
+fn caret_pair_is_tinted_only_when_selected() {
     let (mock, mut plugin) = install_and_activate();
-    mock.set_setting("scopeBackground", "false");
+    set_scope(&mock, "\"none\"");
     let path = open(&mock, &mut plugin, "a.rs", "f(x)");
     caret(&mock, &mut plugin, &path, 0, 1);
     let c = default_palette()[0].clone();
+    assert!(styled(&mock, &path).is_empty(), "no background by default");
+    let s = all_styled(&mock, &path);
+    assert_eq!(s.len(), 2, "pair still underlined by default");
+    assert!(s.iter().all(|i| i.style == "underline" && i.colors.as_ref().unwrap().background.is_none()), "{s:?}");
+    mock.set_setting("bracketBackgroundMode", "\"selected\"");
+    plugin.handle_events(&[Event::Other { kind: "settings-changed".into(), data: String::new() }], &mock.invocation());
+    caret(&mock, &mut plugin, &path, 0, 0);
+    caret(&mock, &mut plugin, &path, 0, 1);
     let s = styled(&mock, &path);
-    assert_eq!(s.len(), 2);
+    assert_eq!(s.len(), 2, "only the caret pair, no other bracket: {s:?}");
     let tint = with_alpha(&c, 45);
     assert!(s.iter().all(|i| i.colors.as_ref().unwrap().background.as_deref() == Some(tint.as_str())));
     assert!(marks(&mut plugin, &path, 1).iter().all(|m| dark(m) == c), "text keeps its rainbow color");
@@ -23,7 +31,7 @@ fn caret_pair_is_tinted_by_default() {
 #[test]
 fn caret_pair_is_inverted() {
     let (mock, mut plugin) = install_and_activate();
-    mock.set_setting("scopeBackground", "false");
+    set_scope(&mock, "\"none\"");
     mock.set_setting("caretMatchStyle", "\"inverse\"");
     let path = open(&mock, &mut plugin, "a.rs", "f(x)");
     caret(&mock, &mut plugin, &path, 0, 1);
@@ -42,63 +50,61 @@ fn caret_pair_is_inverted() {
 }
 
 #[test]
-fn scope_around_caret_gets_background() {
-    let (mock, mut plugin) = install_and_activate();
-    mock.set_setting("caretMatch", "false");
-    mock.set_setting("scopeStyle", "\"highlight\"");
-    let path = open(&mock, &mut plugin, "a.rs", "f(a, [b, c])");
-    caret(&mock, &mut plugin, &path, 0, 7);
-    let s = styled(&mock, &path);
-    assert_eq!(s.len(), 1);
-    assert_eq!((s[0].range.start.character, s[0].range.end.character), (6, 10), "inside [ ]");
-    let c = default_palette()[1].clone();
-    assert_eq!(s[0].colors.as_ref().unwrap().background.as_deref(), Some(with_alpha(&c, 6).as_str()));
-    caret(&mock, &mut plugin, &path, 0, 3);
-    assert_eq!(styled(&mock, &path)[0].range.start.character, 2, "inside ( )");
-}
-
-#[test]
-fn scope_styles_border_and_restrain() {
+fn scope_highlight_tints_every_row_of_the_block_to_one_edge() {
     let (mock, mut plugin) = install_and_activate();
     mock.set_setting("caretMatch", "false");
     mock.set_setting("indents", "false");
-    mock.set_setting("scopeStyle", "\"border\"");
+    set_scope(&mock, "\"highlight\"");
+    // Rows 1..=5 are the `if` block; row 3 is blank; the longest row is 2 (18 chars).
+    let path = open(&mock, &mut plugin, "a.rs", "fn f() {\n    if x {\n        g(a, [b]);\n\n        h();\n    }\n}\n");
+    caret(&mock, &mut plugin, &path, 2, 14);
+    let s = all_styled(&mock, &path);
+    let c = default_palette()[1].clone();
+    let bg = with_alpha(&c, 6);
+    let rows: Vec<_> = s.iter().filter(|i| i.after.is_none()).map(|i| (i.range.start.line, i.range.start.character, i.range.end.character)).collect();
+    assert_eq!(rows, [(1, 0, 10), (2, 0, 18), (4, 0, 12), (5, 0, 5)], "each non-blank row from column 0 to its end");
+    // Every row, blank ones too, is padded to the same right edge.
+    let pads: Vec<_> = s.iter().filter_map(|i| i.after.as_ref().map(|a| (i.range.start.line, i.range.start.character as usize + a.chars().count()))).collect();
+    assert_eq!(pads, [(1, 19), (2, 19), (3, 19), (4, 19), (5, 19)]);
+    assert!(s.iter().all(|i| i.colors.as_ref().unwrap().background.as_deref() == Some(bg.as_str())));
+    assert!(s.iter().all(|i| i.style.is_empty()), "no border marks with highlight only");
+}
+
+#[test]
+fn scope_restrain_and_none() {
+    let (mock, mut plugin) = install_and_activate();
+    mock.set_setting("caretMatch", "false");
+    mock.set_setting("indents", "false");
     let reload = |plugin: &mut RainbowThings| {
         let events = [Event::Other { kind: "settings-changed".to_string(), data: String::new() }];
         plugin.handle_events(&events, &mock.invocation());
     };
-    let path = open(&mock, &mut plugin, "a.rs", "fn f() {\n    let a = 1;\n\n    let b = 2;\n}\nx");
-    caret(&mock, &mut plugin, &path, 1, 6);
-    let s = styled(&mock, &path);
-    // Two underlined brackets and a bar on the two non-blank inner lines.
-    assert_eq!(s.len(), 4, "{s:?}");
-    assert!(s[..2].iter().all(|i| i.style == "underline"));
-    assert_eq!((s[2].range.start.line, s[2].range.start.character, s[2].range.end.character), (1, 0, 1));
-    assert_eq!(s[3].range.start.line, 3);
-    mock.set_setting("scopeStyle", "\"restrain\"");
+    let path = open(&mock, &mut plugin, "a.rs", "x;\nfn f() {\n    let a = 1;\n\n    let b = 2;\n}\nx");
+    set_scope(&mock, "\"restrain\"");
     reload(&mut plugin);
-    caret(&mock, &mut plugin, &path, 3, 6);
+    caret(&mock, &mut plugin, &path, 4, 6);
     let s: Vec<_> = all_styled(&mock, &path).into_iter().filter(|i| i.style == "muted").collect();
     assert_eq!(s.len(), 2, "{s:?}");
-    assert_eq!((s[1].range.end.line, s[1].range.end.character), (5, 1));
-    mock.set_setting("scopeStyle", "\"none\"");
+    assert_eq!((s[1].range.end.line, s[1].range.end.character), (6, 1));
+    set_scope(&mock, "\"none\"");
     reload(&mut plugin);
-    caret(&mock, &mut plugin, &path, 1, 6);
-    assert!(all_styled(&mock, &path).iter().all(|i| i.style != "muted" && i.style != "underline"));
+    caret(&mock, &mut plugin, &path, 2, 6);
+    assert!(all_styled(&mock, &path).is_empty(), "scope off: nothing");
 }
 
 #[test]
 fn scope_follows_edits() {
     let (mock, mut plugin) = install_and_activate();
     mock.set_setting("caretMatch", "false");
-    mock.set_setting("scopeStyle", "\"highlight\"");
+    set_scope(&mock, "\"highlight\"");
+    mock.set_setting("scopeTarget", "\"bracket\"");
     let path = open(&mock, &mut plugin, "a.rs", "f(a, [b])");
     caret(&mock, &mut plugin, &path, 0, 7);
     mock.open_editor(&path, "rust", "(z) f(a, [b])", &[]);
     plugin.render(&path);
-    let s = styled(&mock, &path);
-    assert_eq!(s.len(), 1);
-    assert_eq!(s[0].range.start.character, 6, "inside f( ), recomputed from the caret, not the old index");
+    assert_eq!(styled(&mock, &path).len(), 2, "the row and its padding");
+    let st = &plugin.files[&path];
+    assert_eq!(st.scope.map(|i| st.brackets[i].range.start.character), Some(5), "f( ) recomputed from the caret, not the old index");
 }
 
 #[test]
@@ -113,14 +119,14 @@ fn scope_commands_toggle() {
     plugin.run_command("scope-restrain", &mock.invocation(), None).unwrap();
     assert!(all_styled(&mock, &path).iter().all(|i| i.style != "muted"));
     plugin.run_command("scope-highlight", &mock.invocation(), None).unwrap();
-    assert!(all_styled(&mock, &path).iter().any(|i| i.style == "underline"));
+    assert!(all_styled(&mock, &path).iter().any(|i| i.after.is_some()), "the scope box");
 }
 
 #[test]
-fn caret_indent_block_and_outer_borders() {
+fn caret_indent_and_scope_highlight_together() {
     let (mock, mut plugin) = install_and_activate();
     mock.set_setting("caretMatch", "false");
-    mock.set_setting("scopeStyle", "\"border\"");
+    set_scope(&mock, "highlight");
     mock.set_setting("indentOpacity", "10");
     plugin.settings = None;
     let text = "fn f() {\n    if a {\n        b;\n\n        c;\n    }\n}\n";
@@ -128,17 +134,16 @@ fn caret_indent_block_and_outer_borders() {
     caret(&mock, &mut plugin, &path, 2, 9);
     let s = styled(&mock, &path);
     // Current indent: level 1 on lines 2 and 4 (blank line 3 bridges).
-    let cur: Vec<_> = s.iter().filter(|i| i.range.start.character == 4 && i.style.is_empty()).map(|i| i.range.start.line).collect();
+    let cur: Vec<_> = s.iter().filter(|i| i.range.start.character == 4 && i.range.end.character == 5).map(|i| i.range.start.line).collect();
     assert!(cur.contains(&2) && cur.contains(&4), "{s:?}");
-    // The outer `{` of fn gets a faint line at column 0 on lines 1..6.
-    let outer = s.iter().filter(|i| i.range.start.character == 0 && i.range.end.character == 1).count();
-    assert!(outer >= 4, "{s:?}");
+    // The `if` block's rows are highlighted, its indentation left to the indent tints.
+    assert!(s.iter().any(|i| i.range.start.line == 2 && i.range.start.character == 8), "{s:?}");
 }
 
 #[test]
 fn caret_match_can_be_disabled() {
     let (mock, mut plugin) = install_and_activate();
-    mock.set_setting("scopeBackground", "false");
+    set_scope(&mock, "\"none\"");
     mock.set_setting("caretMatch", "false");
     let path = open(&mock, &mut plugin, "a.rs", "f(x)");
     caret(&mock, &mut plugin, &path, 0, 1);
@@ -150,6 +155,7 @@ fn tag_scope_highlight_and_restrain_for_html_and_jsx() {
     let (mock, mut plugin) = install_and_activate();
     mock.set_setting("caretMatch", "false");
     mock.set_setting("indents", "false");
+    mock.set_setting("scopeTarget", "\"bracket\"");
     let path = open(&mock, &mut plugin, "a.tsx", "<div><span>hi {foo(1)}</span></div>");
     // Caret on `hi` inside `<span>` (outside `{...}`): innermost scope is `<span>...</span>`.
     caret(&mock, &mut plugin, &path, 0, 12);
@@ -198,5 +204,105 @@ fn scope_commands_are_independent_per_file_and_clear_on_edit() {
         &mock.invocation(),
     );
     assert!(all_styled(&mock, &a).iter().all(|i| i.style != "muted"), "edit cleared a's scope");
+}
+
+
+const BLOCK_SRC: &str = "fn f() {\n    if x {\n        g(a, [b]);\n\n        h();\n    }\n}\n";
+
+fn bg_items(mock: &MockHost, path: &str) -> Vec<StyledDecoration> {
+    styled(mock, path).into_iter().filter(|i| i.style.is_empty() && i.colors.as_ref().is_some_and(|c| c.background.is_some())).collect()
+}
+
+#[test]
+fn scope_block_target_fills_the_enclosing_block_not_the_call() {
+    let (mock, mut plugin) = install_and_activate();
+    mock.set_setting("caretMatch", "false");
+    mock.set_setting("indents", "false");
+    set_scope(&mock, "\"highlight\"");
+    let path = open(&mock, &mut plugin, "a.rs", BLOCK_SRC);
+    // Caret inside `[b]` of the call: the scope is the `if x { }` block.
+    caret(&mock, &mut plugin, &path, 2, 14);
+    let s = bg_items(&mock, &path);
+    let lines: std::collections::BTreeSet<_> = s.iter().map(|i| i.range.start.line).collect();
+    assert!(lines.contains(&2) && lines.contains(&4), "both inner lines filled: {s:?}");
+    assert!(s.iter().all(|i| (1..=5).contains(&i.range.start.line)), "nothing outside `if` block: {s:?}");
+    assert!(!s.iter().any(|i| i.range.start.line == 2 && i.range.start.character == 14 && i.range.end.character == 15),
+        "not just the [b] interior: {s:?}");
+    // Bracket target keeps the innermost pair.
+    mock.set_setting("scopeTarget", "\"bracket\"");
+    plugin.handle_events(&[Event::Other { kind: "settings-changed".into(), data: String::new() }], &mock.invocation());
+    caret(&mock, &mut plugin, &path, 2, 14);
+    let s = bg_items(&mock, &path);
+    assert!(s.iter().all(|i| i.range.start.line == 2), "only inside [b]: {s:?}");
+}
+
+#[test]
+fn scope_indent_styles_light_the_blocks_indents() {
+    let (mock, mut plugin) = install_and_activate();
+    mock.set_setting("caretMatch", "false");
+    mock.set_setting("indentCurrentStyle", "\"off\"");
+    mock.set_setting("indentStyle", "\"block\"");
+    for (style, fill, indent) in [
+        ("indent", false, true),
+        ("highlight+indent", true, true),
+        ("highlight", true, false),
+    ] {
+        set_scope(&mock, &format!("\"{style}\""));
+        plugin.settings = None;
+        let s = plugin.settings();
+        assert_eq!((s.scope, s.scope_fill, s.scope_indent), (true, fill, indent), "{style}");
+    }
+    set_scope(&mock, "\"indent\"");
+    plugin.settings = None;
+    let path = open(&mock, &mut plugin, "a.rs", BLOCK_SRC);
+    caret(&mock, &mut plugin, &path, 2, 9);
+    let s = mock.styled_decorations().get(&(CARET_SET.to_string(), path.clone())).cloned().unwrap_or_default();
+    // Indent cells of lines 2 and 4 (two levels each), none outside the block.
+    let cells: Vec<_> = s.iter().map(|i| (i.range.start.line, i.range.start.character)).collect();
+    assert_eq!(cells, [(1, 0), (2, 0), (2, 4), (4, 0), (4, 4), (5, 0)], "every row's whole indentation, `{{` and `}}` rows too");
+}
+
+#[test]
+fn block_target_ignores_calls_and_one_line_braces() {
+    let (mock, mut plugin) = install_and_activate();
+    mock.set_setting("caretMatch", "false");
+    mock.set_setting("indents", "false");
+    set_scope(&mock, "\"highlight\"");
+    // Top-level call, one-line `{ }`, and no block at all: nothing.
+    let path = open(&mock, &mut plugin, "a.rs", "foo(a, [b]);\nlet s = S { x: 1 };\n");
+    for (l, c) in [(0, 5), (0, 8), (1, 13)] {
+        caret(&mock, &mut plugin, &path, l, c);
+        assert!(all_styled(&mock, &path).is_empty(), "({l}, {c})");
+    }
+    let path = open(&mock, &mut plugin, "a.py", "def f():\n    g(x)\n");
+    caret(&mock, &mut plugin, &path, 1, 6);
+    let caret_items = mock.styled_decorations().get(&(CARET_SET.to_string(), path.clone())).cloned().unwrap_or_default();
+    assert!(caret_items.is_empty(), "python call: {caret_items:?}");
+    // Inside a call within a real block: the block.
+    let path = open(&mock, &mut plugin, "b.rs", "fn f() {\n    g(x, |y| { y });\n}\n");
+    caret(&mock, &mut plugin, &path, 1, 16);
+    let rows: std::collections::BTreeSet<_> = all_styled(&mock, &path).iter().map(|i| i.range.start.line).collect();
+    assert_eq!(rows.into_iter().collect::<Vec<_>>(), [0, 1, 2], "the fn block, not the one-line closure");
+}
+
+#[test]
+fn no_block_scope_inside_comments() {
+    let (mock, mut plugin) = install_and_activate();
+    mock.set_setting("caretMatch", "false");
+    mock.set_setting("indents", "false");
+    set_scope(&mock, "highlight");
+    let src = "fn f() {\n    // note (a) { b }\n    let x = 1; /* c\n    d */\n    let y = \"// no\";\n}\n";
+    let path = open(&mock, &mut plugin, "a.rs", src);
+    let scoped = |mock: &MockHost| !all_styled(mock, &path).is_empty();
+    caret(&mock, &mut plugin, &path, 2, 6);
+    assert!(scoped(&mock), "code: block shown");
+    for (l, c) in [(1, 6), (1, 13), (2, 17), (3, 5)] {
+        caret(&mock, &mut plugin, &path, l, c);
+        assert!(!scoped(&mock), "comment at ({l}, {c})");
+    }
+    caret(&mock, &mut plugin, &path, 4, 15);
+    assert!(scoped(&mock), "a string holding // is not a comment");
+    caret(&mock, &mut plugin, &path, 2, 6);
+    assert!(scoped(&mock), "back in code");
 }
 

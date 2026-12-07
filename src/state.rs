@@ -44,6 +44,9 @@ pub(super) struct FileState {
     pub(super) tag_pairs: Vec<scanner::TagPair>,
     /// The innermost matched tag pair enclosing the caret.
     pub(super) tag_scope: Option<usize>,
+    /// Comment ranges (only while the scope highlight is on): no block
+    /// scope is shown for a caret inside one.
+    pub(super) comments: Vec<Range>,
     /// Hash of the scanned text, to skip rescans of unchanged text.
     pub(super) text_hash: u64,
     /// Hash of the last published items, to skip identical publishes
@@ -69,8 +72,8 @@ pub(super) struct FileState {
 /// all its occurrences without a rescan.
 #[derive(Default)]
 pub(super) struct SelWords {
-    /// Range, name id and color, sorted by position.
-    pub(super) at: Vec<(Range, u32, Rc<String>)>,
+    /// Range and name id, sorted by position (colors stay in `words`).
+    pub(super) at: Vec<(Range, u32)>,
     /// Indices into `at`, sorted by name id, then by position.
     pub(super) by_name: Vec<u32>,
 }
@@ -80,26 +83,45 @@ impl SelWords {
     fn build(occ: &[scanner::WordOccurrence], code: &[(Range, Rc<String>)]) -> Self {
         let key = |r: &Range| (r.start.line, r.start.character);
         let mut ids: std::collections::HashMap<&str, u32, crate::words::FastHash> = Default::default();
-        let mut at: Vec<(Range, u32, Rc<String>)> = code
-            .iter()
-            .filter_map(|(r, c)| {
-                let w = occ.binary_search_by_key(&key(r), |w| key(&w.range)).ok()?;
+        // Both lists are in text order and `code` is a subset of `occ`:
+        // one walk finds each word's text (no search per word).
+        let mut at: Vec<(Range, u32)> = Vec::with_capacity(code.len());
+        let mut w = 0;
+        for (r, _) in code {
+            while w < occ.len() && key(&occ[w].range) < key(r) {
+                w += 1;
+            }
+            if w < occ.len() && key(&occ[w].range) == key(r) {
                 let next = ids.len() as u32;
-                Some((*r, *ids.entry(occ[w].text).or_insert(next), c.clone()))
-            })
-            .collect();
-        at.sort_by_key(|(r, _, _)| key(r));
-        let mut by_name: Vec<u32> = (0..at.len() as u32).collect();
-        by_name.sort_by_key(|&i| at[i as usize].1);
+                at.push((*r, *ids.entry(occ[w].text).or_insert(next)));
+            }
+        }
+        if !at.is_sorted_by_key(|(r, _)| key(r)) {
+            at.sort_by_key(|(r, _)| key(r));
+        }
+        // Counting sort: ids are dense (0..names), positions stay in order.
+        let mut start = vec![0u32; ids.len() + 1];
+        for (_, id) in &at {
+            start[*id as usize + 1] += 1;
+        }
+        for k in 1..start.len() {
+            start[k] += start[k - 1];
+        }
+        let mut by_name = vec![0u32; at.len()];
+        for (i, (_, id)) in at.iter().enumerate() {
+            let slot = &mut start[*id as usize];
+            by_name[*slot as usize] = i as u32;
+            *slot += 1;
+        }
         SelWords { at, by_name }
     }
 
     /// Occurrences of the variable under (or just before) the caret, at most
     /// `cap` of them, nearest the caret first in position order.
     pub(super) fn selected(&self, line: u32, col: u32, cap: usize) -> &[u32] {
-        let i = self.at.partition_point(|(r, _, _)| (r.start.line, r.start.character) <= (line, col));
+        let i = self.at.partition_point(|(r, _)| (r.start.line, r.start.character) <= (line, col));
         let Some(i) = i.checked_sub(1) else { return &[] };
-        let (r, id, _) = &self.at[i];
+        let (r, id) = &self.at[i];
         if r.end.line != line || col > r.end.character {
             return &[];
         }
@@ -357,7 +379,9 @@ impl RainbowThings {
         state.lines = if huge {
             Vec::new()
         } else {
-            let mut lines = Vec::with_capacity(text.len() / 32 + 1);
+            // Sized from the real line count: the state keeps this for as
+            // long as the file is open.
+            let mut lines = Vec::with_capacity(text.bytes().filter(|&b| b == b'\n').count() + 1);
             lines.extend(text.split('\n').map(line_metrics));
             lines
         };
@@ -383,7 +407,13 @@ impl RainbowThings {
             host::log(LogLevel::Info, &format!("rainbow-things: huge file ready: {path}"));
             return true;
         }
-        let scanned = scanner::scan(text, &Lang::for_path(path), settings.skip);
+        let lang = Lang::for_path(path);
+        let scanned = scanner::scan(text, &lang, settings.skip);
+        state.comments = if settings.scope || self.scope_modes.contains_key(path) {
+            scanner::comment_ranges(&scanned, &lang)
+        } else {
+            Vec::new()
+        };
         let mut arrows = Vec::new();
         if settings.brackets {
             let mut run = scanner::scan_brackets_range(&scanned, settings.kinds_for(path), 0, text.len(), 0, &[], true);
@@ -464,6 +494,7 @@ impl RainbowThings {
         state.backgrounds.sort_by_key(|d| (d.range.start.line, d.range.start.character));
         let end = state.line_end(state.line_count().saturating_sub(1));
         Self::build_blocks(&settings, state, &[], Position::new(0, 0), end);
+        state.trim();
         true
     }
 
@@ -695,5 +726,37 @@ impl RainbowThings {
         h.span = Some((keep_s, keep_e));
         Self::build_blocks(settings, state, &span_seed, pos_s, pos_e);
         Self::caret_from_brackets(state);
+    }
+}
+
+impl FileState {
+    /// Whether `line:col` lies in a recorded comment (binary search).
+    pub(super) fn in_comment(&self, line: u32, col: u32) -> bool {
+        let at = openidea_plugin::Position::new(line, col);
+        let i = self.comments.partition_point(|r| r.start <= at);
+        i > 0 && at <= self.comments[i - 1].end
+    }
+}
+
+/// Give back spare capacity of a vector kept between scans (more than an
+/// eighth unused): an open file's state lives until it closes.
+fn trim<T>(v: &mut Vec<T>) {
+    if v.capacity() > v.len() + v.len() / 8 + 64 {
+        v.shrink_to_fit();
+    }
+}
+
+impl FileState {
+    /// Trim the per-file vectors after a full scan.
+    fn trim(&mut self) {
+        trim(&mut self.brackets);
+        trim(&mut self.arrows);
+        trim(&mut self.words);
+        trim(&mut self.doc_words);
+        trim(&mut self.indents);
+        trim(&mut self.backgrounds);
+        trim(&mut self.comments);
+        trim(&mut self.tag_pairs);
+        trim(&mut self.lines);
     }
 }
