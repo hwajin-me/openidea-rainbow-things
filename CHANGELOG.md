@@ -1,12 +1,10 @@
 # Changelog
 
-## 0.14.7
+## 0.14.6
 
 - Fix: *Highlight Current Scope* (and scope highlight) panicked or asked for a ~4 GiB padding string when a line in the scope was longer than 400 UTF-16 columns; such lines now get no padding. Regression tests for long ASCII and non-BMP lines.
 - Tests run with integer overflow checks (`cargo test --profile checked`), locally and in CI.
 - Git hooks in `.githooks` (`git config core.hooksPath .githooks`): tests before commits; versions, CHANGELOG, tag and a warning-free wasm build before pushes.
-
-## 0.14.6
 
 - Plugin icon (`assets/icon.svg`): nested rainbow `{ ( [ ] ) }` brackets, shown in the marketplace and plugin list.
 - Release packages include `assets/`.
