@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.14.6
+
+- Plugin icon (`assets/icon.svg`): nested rainbow `{ ( [ ] ) }` brackets, shown in the marketplace and plugin list.
+- Release packages include `assets/`.
+
 ## 0.14.5
 
 - Memory: an open file's state takes ~40% less (about 5.8 MB instead of 9.5 MB per 1 MB of source): brackets are 40 bytes instead of 56, vectors kept between scans give back spare capacity, the line table is sized from the real line count, and the selected-variable index no longer copies every word's color.
