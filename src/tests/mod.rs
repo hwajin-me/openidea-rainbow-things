@@ -24,3 +24,5 @@ include!("huge_bench.rs");
 include!("lexing.rs");
 include!("lifecycle.rs");
 include!("blocks.rs");
+include!("fuzz.rs");
+include!("review.rs");

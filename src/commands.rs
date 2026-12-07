@@ -6,23 +6,36 @@ use crate::huge::reset_index_budget;
 use crate::{palette, preview, RainbowThings};
 
 impl RainbowThings {
+    /// Re-read settings and send `path` (or every open file) again, even
+    /// when nothing seems to have changed: what a refresh is for.
+    fn force_refresh(&mut self, path: Option<&str>) {
+        self.reload_settings();
+        for (p, st) in self.files.iter_mut() {
+            if path.is_none_or(|q| q == p) {
+                st.published = None;
+                st.caret_published = None;
+            }
+        }
+        match path {
+            Some(p) => self.render(p),
+            None => self.render_open(),
+        }
+    }
+
     /// Dispatch refresh, preview, scope and palette commands.
     pub(super) fn command(&mut self, id: &str, ctx: &Invocation, _arg: Option<&str>) -> Result<Option<String>, Error> {
         reset_index_budget();
         match id {
             "refresh" => {
                 self.report.clear();
-                match ctx.editor() {
-                    Some(editor) => self.render(&editor.path()),
-                    None => self.render_open(),
-                }
+                self.force_refresh(ctx.editor().map(|e| e.path()).as_deref());
                 if let Some(fail) = self.report.iter().rev().find(|r| r.starts_with("FAILED")) {
                     return Ok(Some(format!("Rainbow Things: {fail}")));
                 }
                 Ok(Some("Rainbow Things refreshed.".into()))
             }
             "refresh-all" => {
-                self.render_open();
+                self.force_refresh(None);
                 Ok(Some("Rainbow Things refreshed all editors.".into()))
             }
             "preview" => {
@@ -42,6 +55,7 @@ impl RainbowThings {
                 let root = project.root()?;
                 let path = format!("{}/{rel}", root.trim_end_matches('/'));
                 host::open_editor(&path, None)?;
+                self.reload_settings();
                 self.render_open();
                 Ok(Some(format!("Rainbow Things preview: {rel}")))
             }
@@ -66,6 +80,7 @@ impl RainbowThings {
                     self.files.keys().cloned().collect()
                 };
                 let mut active = 0u8;
+                let mut turned_on = Vec::new();
                 for p in &targets {
                     let cur = self.scope_modes.get(p).copied().unwrap_or(0);
                     // Running the same command again turns it off, like Esc.
@@ -74,14 +89,15 @@ impl RainbowThings {
                         self.scope_modes.remove(p);
                     } else {
                         self.scope_modes.insert(p.clone(), next);
+                        turned_on.push(p.clone());
                     }
-                    active = next;
+                    active = active.max(next);
                 }
                 if let Some(editor) = ctx.editor()
                     && let Some(r) = editor.selections().ok().and_then(|s| s.into_iter().next())
                 {
                     let ep = editor.path();
-                    if !self.files.contains_key(&ep) {
+                    if self.files.get(&ep).is_none_or(|s| s.text_hash == 0) {
                         self.scan(&ep, None);
                     }
                     if let Some(state) = self.files.get_mut(&ep)
@@ -90,15 +106,10 @@ impl RainbowThings {
                         state.caret_pos = Some((r.start.line, r.start.character));
                     }
                 }
-                let base_settings = self.current_settings();
                 for p in &targets {
-                    // If a tag-extension file was scanned while scope & tagNames
-                    // were both off, rescan it now so paired tag scopes are ready.
-                    let ext = crate::settings::file_ext(p);
-                    if active != 0
-                        && base_settings.tag_extensions.contains(&ext)
-                        && self.files.get(p).is_some_and(|st| st.tag_pairs.is_empty())
-                    {
+                    // A file scanned with scope off has no tag pairs or
+                    // comment ranges: rescan it with the scope on.
+                    if turned_on.contains(p) && self.files.contains_key(p) {
                         if let Some(st) = self.files.get_mut(p) {
                             st.text_hash = 0;
                         }

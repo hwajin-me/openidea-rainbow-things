@@ -160,7 +160,7 @@ fn block_items_respect_max_items_on_a_big_file() {
     let path = open(&mock, &mut plugin, "big.rs", &text);
     caret(&mock, &mut plugin, &path, 90_004, 16);
     let s = static_set(&mock, &path);
-    assert!(s.len() <= MAX_ITEMS - 16 && s.len() > 100, "{}", s.len());
+    assert!(s.len() <= MAX_ITEMS - crate::render::CARET_CAP && s.len() > 100, "{}", s.len());
     let above = s.iter().filter(|i| i.range.start.line < 90_004).count();
     let below = s.iter().filter(|i| i.range.start.line > 90_004).count();
     assert!(above > 0 && below > 0, "centered on the caret: {above} above, {below} below");
@@ -195,7 +195,7 @@ fn huge_file_blocks_stay_in_the_window() {
     assert!(st.blocks.list.iter().any(|k| k.open.start.line == 1), "enclosing fn block kept");
     assert!(st.blocks.list.iter().filter(|k| k.open.start.line < a).count() <= 1);
     let s = static_set(&mock, &path);
-    assert!(!s.is_empty() && s.len() <= MAX_ITEMS - 16);
+    assert!(!s.is_empty() && s.len() <= MAX_ITEMS - crate::render::CARET_CAP);
     assert!(s.iter().all(|i| i.range.start.line + WINDOW_LINES + CHECKPOINT_LINES >= line && i.range.end.line <= line + WINDOW_LINES + 1), "window only");
     assert!(s.iter().any(|i| span(i) == (line, 8, line, 10)), "the caret's inner block filled");
     assert!(s.iter().all(|i| i.range.start.line == i.range.end.line), "per-line items");
@@ -219,7 +219,7 @@ fn window_inside_a_block_keeps_the_enclosing_block() {
             b.outside = true;
         }
     }
-    let blocks = Blocks::build(&brackets, &seed, Position::new(3, 0), Position::new(9, 0), true);
+    let blocks = Blocks::build(&brackets, &seed, Position::new(3, 0), Position::new(9, 0), true, true);
     let outer = blocks.at(Position::new(4, 2)).expect("enclosing block found inside the window");
     assert_eq!(blocks.list[outer].open.start, Position::new(0, 7), "real `{{` position kept");
     assert!(blocks.fill.iter().any(|(r, k)| *k as usize == outer && r.start <= Position::new(4, 2) && Position::new(4, 2) < r.end), "y is filled");
@@ -325,7 +325,7 @@ fn per_line_block_items_respect_max_items_with_indents() {
     let line = 13 * 7_000 + 6;
     caret(&mock, &mut plugin, &path, line, 18);
     let s = static_set(&mock, &path);
-    assert!(s.len() <= MAX_ITEMS - 16 && s.len() > 1_000, "{}", s.len());
+    assert!(s.len() <= MAX_ITEMS - crate::render::CARET_CAP && s.len() > 1_000, "{}", s.len());
     assert!(s.iter().any(|i| i.range.start.line == line && i.range.start.character == 12), "the caret line filled");
     assert!(s.iter().all(|i| i.range.start.line + WINDOW_LINES >= line && i.range.end.line <= line + WINDOW_LINES), "window only");
     assert_eq!(overlaps(&s), Vec::new());

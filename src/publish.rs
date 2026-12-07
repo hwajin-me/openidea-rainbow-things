@@ -30,7 +30,7 @@ impl RainbowThings {
         // so their brackets are always shown as tints.
         let forced = !crate::settings::is_prose_ext(&ext) && (state.huge.is_some() || crate::settings::tints_brackets(&ext));
         let marked = self.marked.contains(path) && !forced;
-        let items = Self::styled_items(&settings, state, marked, forced);
+        let (items, window) = Self::styled_items(&settings, state, marked, forced);
         let n = items.len();
         let digest = digest(&items);
         if state.published == Some(digest) {
@@ -41,6 +41,7 @@ impl RainbowThings {
                 if let Some(state) = self.files.get_mut(path) {
                     state.published_marked = self.marked.contains(path);
                     state.published = Some(digest);
+                    state.published_window = window;
                 }
                 self.report.push(format!("{n} ok"))
             }

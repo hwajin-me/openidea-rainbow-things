@@ -52,7 +52,7 @@ impl Blocks {
     /// `seed` is the open stack at `start` (outermost first): blocks
     /// opened above the scan keep their real `{` position, so fills start at
     /// their column, and blocks spanning the whole scan are blocks too.
-    pub(crate) fn build(brackets: &[Bracket], seed: &[Open], start: Position, end: Position, fill: bool) -> Self {
+    pub(crate) fn build(brackets: &[Bracket], seed: &[Open], start: Position, end: Position, fill: bool, per_kind: bool) -> Self {
         let mut list = Vec::new();
         // Blocks still open: index and where their own region resumes.
         let mut stack: Vec<(u32, Position)> = Vec::new();
@@ -65,23 +65,35 @@ impl Blocks {
         };
         // Closers in the scan of brackets opened above it pop the seed
         // stack from the top; the seeds below them span the whole scan.
-        let outside: Vec<usize> = brackets.iter().enumerate().filter(|(_, b)| b.partner.is_none() && b.outside && matches!(b.ch, ')' | ']' | '}' | '>')).map(|(i, _)| i).collect();
-        let spanning = seed.len().saturating_sub(outside.len());
+        let outside = brackets.iter().enumerate().filter(|(_, b)| b.partner.is_none() && b.outside && matches!(b.ch, ')' | ']' | '}' | '>'));
+        // Pair each with the seed entry it pops, as the scanner does: a
+        // closer other than `>` first drops guessed `<` left on top.
+        let mut open_seed: Vec<usize> = (0..seed.len()).collect();
+        let mut paired: Vec<(usize, Option<usize>)> = Vec::new();
+        for (i, b) in outside {
+            if b.ch != '>' {
+                while open_seed.last().is_some_and(|&d| seed[d].ch == '<') {
+                    open_seed.pop();
+                }
+            }
+            paired.push((i, open_seed.pop()));
+        }
+        // A seed's depth as the scanner counts it: `{` only, per kind.
+        let depth = |d: usize| if per_kind { seed[..d].iter().filter(|o| o.ch == '{').count() as u32 } else { d as u32 };
         let at_end = Range { start: end, end };
-        for (d, o) in seed[..spanning].iter().enumerate().filter(|(_, o)| o.ch == '{') {
+        for &d in open_seed.iter().filter(|&&d| seed[d].ch == '{') {
             let parent = stack.last().map_or(NO_BLOCK, |t| t.0);
-            list.push(Block { open: real(o), close: at_end, color: NO_BLOCK, depth: d as u32, parent });
+            list.push(Block { open: real(&seed[d]), close: at_end, color: NO_BLOCK, depth: depth(d), parent });
             stack.push((list.len() as u32 - 1, start));
         }
-        for (j, &i) in outside.iter().enumerate().rev() {
+        for &(i, d) in paired.iter().rev() {
             let b = &brackets[i];
             if b.ch != '}' {
                 continue;
             }
-            let d = seed.len().checked_sub(1 + j);
-            let open = d.and_then(|d| seed.get(d)).map_or(at_start, real);
+            let open = d.map_or(at_start, |d| real(&seed[d]));
             let parent = stack.last().map_or(NO_BLOCK, |t| t.0);
-            list.push(Block { open, close: b.range, color: i as u32, depth: d.unwrap_or(0) as u32, parent });
+            list.push(Block { open, close: b.range, color: i as u32, depth: d.map_or(0, depth), parent });
             stack.push((list.len() as u32 - 1, start));
         }
         let mut segments = Vec::new();

@@ -6,8 +6,19 @@ use super::*;
 /// until the user changes it to a new value).
 pub(super) fn raw_setting(key: &str) -> Option<String> {
     let cur = host::setting(key);
+    // Once the user sets a key to another value it is theirs again, even
+    // if they later return to the value it had before the reset.
     let masked = RESET_SNAPSHOT.with(|s| {
-        s.borrow().as_ref().and_then(|map| map.get(key)).is_some_and(|saved| *saved == cur)
+        let mut s = s.borrow_mut();
+        let Some(map) = s.as_mut() else { return false };
+        match map.get(key) {
+            Some(saved) if *saved == cur => true,
+            Some(_) => {
+                map.remove(key);
+                false
+            }
+            None => false,
+        }
     });
     if masked { None } else { cur }
 }

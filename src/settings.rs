@@ -8,7 +8,7 @@ use crate::scanner::{Bracket, Kinds, Skip};
 
 /// Lower-case extension of the file name in `path` (empty without one).
 pub(crate) fn file_ext(path: &str) -> String {
-    let file = path.rsplit('/').next().unwrap_or(path);
+    let file = path.rsplit(['/', '\\']).next().unwrap_or(path);
     file.rsplit_once('.').map_or(String::new(), |(_, e)| e.to_ascii_lowercase())
 }
 

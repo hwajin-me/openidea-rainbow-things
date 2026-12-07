@@ -2,6 +2,20 @@
 
 ## 0.14.6
 
+- Fix: the static and caret sets together could pass the host's 10,000 items per file and be refused; the caret set now has up to 2,000 and the static set the rest. Current-indent guides reach 500 lines from the caret.
+- Fix: a caret move before a file's open event (reactivated plugin) left the file unscanned.
+- Fix: after *Reset to Defaults*, a setting could not go back to its pre-reset value.
+- Fix: `project-closed` is subscribed, so closing a project drops its files' state.
+- Fix: the stale-state guard no longer drops every open file when the host's editor list fails.
+- Fix: *Refresh* re-reads settings and republishes even when nothing changed.
+- Fix: scope commands rescan the file, so they skip comments in already-open files and find tag scopes in huge files.
+- Fix: dense 601–1,200-line files now decorate lines past the first window as the caret moves.
+- Fix: doc-comment parameters are no longer cut out of scope/block fills when their tint is off.
+- Fix: Windows paths for file close, project close and extensions.
+- Fix: huge files pair `}` below a window with the right `{` above it when a guessed `<` was dropped, and color those blocks at their real depth.
+- Fix: huge-file mark requests with several ranges rebuild the window for all of them.
+- `on-schedule:60` activation, so huge files keep indexing while the editor is idle.
+- Fuzz test through the public entry points (`fuzz_public_entry`, ignored).
 - Fix: *Highlight Current Scope* (and scope highlight) panicked or asked for a ~4 GiB padding string when a line in the scope was longer than 400 UTF-16 columns; such lines now get no padding. Regression tests for long ASCII and non-BMP lines.
 - Tests run with integer overflow checks (`cargo test --profile checked`), locally and in CI.
 - Git hooks in `.githooks` (`git config core.hooksPath .githooks`): tests before commits; versions, CHANGELOG, tag and a warning-free wasm build before pushes.

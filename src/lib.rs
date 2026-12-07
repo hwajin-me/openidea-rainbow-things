@@ -109,19 +109,7 @@ impl RainbowThings {
     /// Settings for `path`, applying any per-file command-toggled scope mode.
     pub(crate) fn settings_for_path(&mut self, path: &str) -> Rc<Settings> {
         let base = self.current_settings();
-        match self.scope_modes.get(path).copied() {
-            Some(1) => {
-                let mut s = (*base).clone();
-                (s.scope, s.scope_fill, s.scope_restrain) = (true, true, false);
-                Rc::new(s)
-            }
-            Some(2) => {
-                let mut s = (*base).clone();
-                (s.scope, s.scope_fill, s.scope_restrain) = (true, false, true);
-                Rc::new(s)
-            }
-            _ => base,
-        }
+        with_scope_mode(&base, self.scope_modes.get(path).copied())
     }
 
     /// Re-publish when the caret settles on a different bracket.
@@ -129,7 +117,7 @@ impl RainbowThings {
         let settings = self.settings_for_path(path);
         // A long file's static items are windowed around the caret, so its
         // window must follow even when no caret feature is on.
-        let windowed = self.files.get(path).is_some_and(|s| s.huge.is_some() || s.line_count() > 2 * WINDOW_LINES);
+        let windowed = self.files.get(path).is_some_and(|s| s.huge.is_some() || s.line_count() > 2 * WINDOW_LINES || s.published_window.is_some());
         let indent_follows = settings.indents && (settings.indent_current > 0 || settings.indent_selected);
         let extras = settings.caret_extras();
         if !windowed && !indent_follows && !extras && !settings.scope && (!settings.brackets || !settings.match_caret) {
@@ -138,7 +126,9 @@ impl RainbowThings {
             }
             return;
         }
-        if !self.files.contains_key(path) {
+        // No state, or only the caret kept for it (a reactivated plugin):
+        // scan first.
+        if self.files.get(path).is_none_or(|s| s.text_hash == 0) {
             self.render(path);
         }
         let Some(state) = self.files.get_mut(path) else { return };
@@ -171,7 +161,12 @@ impl RainbowThings {
         let tag_scope = scanner::tag_scope_at(&state.tag_pairs, line, col);
         let (lo, hi) = state.window;
         let quarter = WINDOW_LINES / 2;
-        let shift = line < lo + quarter && lo > 0 || line + quarter > hi;
+        // A dense file's static set covers only the window it fitted in.
+        let near_edge = state.published_window.is_some_and(|(a, b)| {
+            let q = (b - a) / 4;
+            line < a + q && a > 0 || line + q > b && b + 1 < state.line_count()
+        });
+        let shift = line < lo + quarter && lo > 0 || line + quarter > hi || near_edge;
         // The current-indent guide follows every line change; the caret
         // publish is skipped anyway when its items did not change.
         if !rebuilt
@@ -270,6 +265,7 @@ impl Plugin for RainbowThings {
         let _ = host::subscribe(EventKind::SettingsChanged);
         let _ = host::subscribe(EventKind::CaretMoved);
         let _ = host::subscribe(EventKind::EditorFocused);
+        let _ = host::subscribe(EventKind::ProjectClosed);
         let _ = host::subscribe_paths("document-changed", &["**/*"]);
         // Ticks keep indexing huge files while the editor is idle.
         if events {
@@ -285,6 +281,7 @@ impl Plugin for RainbowThings {
         self.files.clear();
         self.marked.clear();
         self.scope_modes.clear();
+        settings::clear_reset_snapshot();
     }
 
     fn run_command(&mut self, id: &str, ctx: &Invocation, arg: Option<&str>) -> Result<Option<String>, Error> {
@@ -296,6 +293,17 @@ impl Plugin for RainbowThings {
         self.handle(events, ctx);
         self.continue_indexing();
     }
+}
+
+/// `base` with a command-toggled scope mode applied (1 highlight, 2 restrain).
+fn with_scope_mode(base: &Rc<Settings>, mode: Option<u8>) -> Rc<Settings> {
+    let mut s = (**base).clone();
+    match mode {
+        Some(1) => (s.scope, s.scope_fill, s.scope_restrain) = (true, true, false),
+        Some(2) => (s.scope, s.scope_fill, s.scope_restrain) = (true, false, true),
+        _ => return Rc::clone(base),
+    }
+    Rc::new(s)
 }
 
 #[cfg(test)]

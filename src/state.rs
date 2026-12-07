@@ -52,6 +52,8 @@ pub(super) struct FileState {
     /// Hash of the last published items, to skip identical publishes
     /// (each one repaints the editor and flickers).
     pub(super) published: Option<u64>,
+    /// Lines the static set was cut to when it was published (dense files).
+    pub(super) published_window: Option<(u32, u32)>,
     /// Hash of the most recently published caret decorations.
     pub(super) caret_published: Option<u64>,
     /// Last caret position, to recompute the pair and scope after a rescan.
@@ -312,7 +314,8 @@ impl RainbowThings {
 
     /// Scan a file into its state; false when it cannot be read.
     pub(super) fn scan(&mut self, path: &str, version: Option<u64>) -> bool {
-        let settings = self.settings();
+        // A command-toggled scope needs tag pairs and comments like the setting.
+        let settings = crate::with_scope_mode(&self.settings(), self.scope_modes.get(path).copied());
         let Some(project) = host::project_of(path) else {
             host::log(LogLevel::Info, &format!("rainbow-things: {path} is outside every project"));
             return false;
@@ -502,7 +505,7 @@ impl RainbowThings {
     /// once per scan, only when a block feature is on.
     fn build_blocks(settings: &Settings, state: &mut FileState, seed: &[scanner::Open], start: Position, end: Position) {
         state.blocks = if settings.blocks() {
-            Blocks::build(&state.brackets, seed, start, end, settings.block_fill == Reach::All)
+            Blocks::build(&state.brackets, seed, start, end, settings.block_fill == Reach::All, settings.kinds.per_kind)
         } else {
             Blocks::default()
         };

@@ -25,6 +25,7 @@ impl RainbowThings {
         let mut done = Vec::new();
         for (path, st) in self.files.iter_mut() {
             if let Some(h) = st.huge.as_mut() {
+                let settings = crate::with_scope_mode(&settings, self.scope_modes.get(path).copied());
                 let finished = h.advance(&settings, 0, INDEX_STEP_BYTES);
                 let caught_up = h.pending && h.checkpoints.len() as u32 * CHECKPOINT_LINES > st.window.1.min(h.lines().saturating_sub(1));
                 if finished || caught_up {
@@ -63,9 +64,10 @@ impl RainbowThings {
                     // A missed or ambiguous close event would keep a closed
                     // file's state for the whole session: past a few extra
                     // files, drop every file the host no longer has open.
+                    // An empty list (host error) proves nothing: keep everything.
                     if self.files.len() > STALE_SLACK {
                         let editors = open.get_or_insert_with(|| host::open_editors().map(|e| e.into_iter().map(|e| e.path).collect()).unwrap_or_default());
-                        if self.files.len() > editors.len() + STALE_SLACK {
+                        if !editors.is_empty() && self.files.len() > editors.len() + STALE_SLACK {
                         let stale: Vec<String> = self.files.keys().filter(|p| *p != path && !editors.contains(p)).cloned().collect();
                             for p in stale {
                                 self.forget(&p);
@@ -130,14 +132,20 @@ impl RainbowThings {
                 }
                 Event::Other { kind, data } if kind == "file-closed" => {
                     let raw = serde_json::from_str::<String>(data).unwrap_or_else(|_| data.trim_matches('"').to_string());
-                    if raw.starts_with('/') {
-                        self.forget(&raw);
+                    // Windows paths may use `\` and a drive (`C:/…`).
+                    let norm = |p: &str| p.replace('\\', "/");
+                    let raw = norm(&raw);
+                    let b = raw.as_bytes();
+                    let absolute = raw.starts_with('/') || b.len() > 2 && b[0].is_ascii_alphabetic() && b[1] == b':' && b[2] == b'/';
+                    if absolute {
+                        let hit = self.files.keys().find(|p| norm(p) == raw).cloned();
+                        self.forget(hit.as_deref().unwrap_or(&raw));
                     } else {
                         // A project-relative path: forget the file only when
                         // exactly one open file ends with it (two projects
                         // can both hold `src/lib.rs`).
                         let tail = format!("/{raw}");
-                        let mut hits = self.files.keys().filter(|p| p.ends_with(&tail));
+                        let mut hits = self.files.keys().filter(|p| norm(p).ends_with(&tail));
                         if let (Some(p), None) = (hits.next(), hits.next()) {
                             let p = p.clone();
                             self.forget(&p);
@@ -145,10 +153,11 @@ impl RainbowThings {
                     }
                 }
                 Event::ProjectClosed(root) => {
-                    let prefix = format!("{}/", root.trim_end_matches('/'));
-                    self.files.retain(|p, _| !p.starts_with(&prefix));
-                    self.marked.retain(|p| !p.starts_with(&prefix));
-                    self.scope_modes.retain(|p, _| !p.starts_with(&prefix));
+                    let prefix = format!("{}/", root.replace('\\', "/").trim_end_matches('/'));
+                    let inside = |p: &String| p.replace('\\', "/").starts_with(&prefix);
+                    self.files.retain(|p, _| !inside(p));
+                    self.marked.retain(|p| !inside(p));
+                    self.scope_modes.retain(|p, _| !inside(p));
                 }
                 _ => {}
             }

@@ -13,7 +13,7 @@ impl RainbowThings {
         // for these marks makes it drop them as stale. The fallback
         // backgrounds go away at the next caret move or edit instead.
         self.marked.insert(path.to_string());
-        let settings = self.current_settings();
+        let settings = self.settings_for_path(path);
         if let (Some(state), Some(q)) = (self.files.get_mut(path), ranges.first())
             && let Some(h) = &state.huge {
             let (a, b) = h.built;
@@ -21,9 +21,9 @@ impl RainbowThings {
             let last = ranges.iter().map(|r| r.end.line).max().unwrap_or(q.end.line);
             // A byte span (very long lines) covers only part of its lines:
             // rebuilt only once none of the requested lines has it.
-            let rebuild = if h.span.is_some() { last < a || first >= b } else { q.start.line < a || last >= b };
+            let rebuild = if h.span.is_some() { last < a || first >= b } else { first < a || last >= b };
             if rebuild {
-                let mid = (q.start.line + last) / 2;
+                let mid = first + (last - first) / 2;
                 let caret = state.caret_pos.map(|(l, c)| Position::new(l, c)).filter(|p| (first..=last).contains(&p.line));
                 state.window = window_around(caret.map_or(mid, |p| p.line));
                 if let Some(h) = &mut state.huge {

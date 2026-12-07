@@ -4,6 +4,13 @@ use openidea_plugin::{DecorationColors, Position, Range, StyledDecoration};
 
 use crate::palette::{self, color_for_depth, contrast_text, with_alpha};
 use crate::{scanner, FileState, RainbowThings, MAX_ITEMS};
+
+/// The host's 10,000 styled items per file count both sets together: the
+/// caret set gets up to `CARET_CAP`, the static set the rest.
+pub(crate) const CARET_CAP: usize = 2_000;
+const STATIC_CAP: usize = MAX_ITEMS - CARET_CAP;
+/// Lines above and below the caret that get current-indent guides.
+const GUIDE_REACH: u32 = 500;
 use crate::huge::window_around;
 use crate::settings::{Reach, Settings};
 use crate::state::VAR_BG_OPACITY;
@@ -130,26 +137,27 @@ const WINDOW_THRESHOLD: usize = 3_000;
 
 impl RainbowThings {
     /// Static background items: everything that does not follow the caret.
-    pub(crate) fn styled_items(settings: &Settings, state: &FileState, marked: bool, forced: bool) -> Vec<StyledDecoration> {
+    pub(crate) fn styled_items(settings: &Settings, state: &FileState, marked: bool, forced: bool) -> (Vec<StyledDecoration>, Option<(u32, u32)>) {
         let bracket_items = settings.brackets
             && (settings.bracket_bg_opacity > 0 || (!marked && forced));
+        let doc_words = if settings.var_bg == Reach::All { state.doc_words.len() } else { 0 };
         let total = state.backgrounds.len()
             + state.indents.len()
             + if bracket_items { state.brackets.len() + state.arrows.len() } else { 0 }
             + if forced && state.huge.is_some() { state.words.len() } else { 0 }
-            + state.doc_words.len()
+            + doc_words
             + Self::block_count(settings, state, None)
             // A fill item can be split in two around each of these.
             + if settings.block_fill == Reach::All {
-                state.backgrounds.len() + state.doc_words.len() + if bracket_items { state.brackets.len() + state.arrows.len() } else { 0 }
+                state.backgrounds.len() + doc_words + if bracket_items { state.brackets.len() + state.arrows.len() } else { 0 }
             } else { 0 };
         // Large files: the editor slows down with tens of thousands of
         // backgrounds, so only lines around the caret get them. The window
         // is applied before any item is built or cloned.
         let window = (total > WINDOW_THRESHOLD).then(|| Self::fit_window(settings, state, bracket_items));
         let mut items = Self::all_static(settings, state, marked, forced, window);
-        items.truncate(MAX_ITEMS - 16);
-        items
+        items.truncate(STATIC_CAP);
+        (items, window)
     }
 
     /// Static block items (every block's per-line fill and border bars)
@@ -171,7 +179,7 @@ impl RainbowThings {
         let count = |lo: u32, hi: u32| {
             let n = |starts: &dyn Fn(u32) -> usize| starts(hi + 1) - starts(lo);
             let mut holes = n(&|l| state.backgrounds.partition_point(|b| b.range.start.line < l))
-                + n(&|l| state.doc_words.partition_point(|(r, _)| r.start.line < l));
+                + if settings.var_bg == Reach::All { n(&|l| state.doc_words.partition_point(|(r, _)| r.start.line < l)) } else { 0 };
             if bracket_items {
                 holes += n(&|l| state.brackets.partition_point(|b| b.range.start.line < l))
                     + n(&|l| state.arrows.partition_point(|(r, _)| r.start.line < l));
@@ -186,7 +194,7 @@ impl RainbowThings {
         let (lo, hi) = state.window;
         let center = state.caret_pos.map_or(lo + (hi - lo) / 2, |(l, _)| l.clamp(lo, hi));
         let (mut up, mut down) = (center - lo, hi - center);
-        while (up > 0 || down > 0) && count(center - up, center + down) > MAX_ITEMS - 16 {
+        while (up > 0 || down > 0) && count(center - up, center + down) > STATIC_CAP {
             (up, down) = (up * 3 / 4, down * 3 / 4);
         }
         (center - up, center + down)
@@ -214,7 +222,7 @@ impl RainbowThings {
                 if !inside(&b.range) || !settings.colored(b) {
                     continue;
                 }
-                if items.len() >= MAX_ITEMS - 16 { return items; }
+                if items.len() >= STATIC_CAP { return items; }
                 items.push(cached_tint(&mut colors, b.range, settings.bracket_color_ref(b), opacity, true));
             }
         }
@@ -224,7 +232,7 @@ impl RainbowThings {
             // Arrows follow the brackets' look.
             let from = state.arrows.partition_point(|(r, _)| r.start.line < lo);
             for (r, c) in state.arrows[from..].iter().take_while(|(r, _)| r.start.line <= hi) {
-                if items.len() >= MAX_ITEMS - 16 { return items; }
+                if items.len() >= STATIC_CAP { return items; }
                 if opacity > 0 { items.push(cached_tint(&mut colors, *r, c, opacity, true)); }
             }
         }
@@ -234,7 +242,7 @@ impl RainbowThings {
             let from = state.words.partition_point(|(r, _)| r.start.line < lo);
             for (r, c) in state.words[from..].iter().take_while(|(r, _)| r.start.line <= hi).take(MAX_ITEMS / 2) {
                 // A faint tint too: the host drops text-only colors there.
-                if items.len() >= MAX_ITEMS - 16 { return items; }
+                if items.len() >= STATIC_CAP { return items; }
                 items.push(cached_tint(&mut colors, *r, c, settings.forced_tint / 2, true));
             }
         }
@@ -246,7 +254,7 @@ impl RainbowThings {
             // Saturated colors get two thirds of the tint, so the comment text
             // on top stays readable.
             let tint = if crate::palette::saturation(c) > 0.6 { settings.var_doc_tint * 2 / 3 } else { settings.var_doc_tint };
-            if items.len() >= MAX_ITEMS - 16 { return items; }
+            if items.len() >= STATIC_CAP { return items; }
             items.push(cached_tint(&mut colors, *r, c, tint, true));
         }
         // Fills go around every background already there (bracket tints,
@@ -277,7 +285,7 @@ impl RainbowThings {
             };
             let mut range = b.range;
             if settings.indent_line && !b.partial { range.end.character = range.start.character + 1; }
-            if items.len() >= MAX_ITEMS - 16 { return items; }
+            if items.len() >= STATIC_CAP { return items; }
             items.push(cached_tint(&mut colors, range, color, opacity, false));
         }
         // Backgrounds are single-line and sorted by line.
@@ -287,7 +295,7 @@ impl RainbowThings {
                 .iter()
                 .take_while(|d| window.is_none_or(|(_, hi)| d.range.start.line <= hi))
                 .filter(|d| inside(&d.range))
-                .take((MAX_ITEMS - 16).saturating_sub(items.len()))
+                .take((STATIC_CAP).saturating_sub(items.len()))
                 .cloned(),
         );
         items
@@ -311,7 +319,7 @@ impl RainbowThings {
                 let Some(c) = color(b) else { continue };
                 let col = bar_col(state, b.open, b.close);
                 let ok = fill_lines(state, *r, col, (lo, hi), holes, &mut |r| {
-                    if items.len() >= MAX_ITEMS - 16 { return false; }
+                    if items.len() >= STATIC_CAP { return false; }
                     items.push(cached_tint(colors, r, c, settings.block_fill_opacity, false));
                     true
                 });
@@ -361,13 +369,17 @@ impl RainbowThings {
         }
         let from = state.backgrounds.partition_point(|d| d.range.start.line < lo);
         v.extend(state.backgrounds[from..].iter().take_while(|d| d.range.start.line <= hi).map(|d| d.range));
-        let from = state.doc_words.partition_point(|(r, _)| r.start.line < lo);
-        v.extend(state.doc_words[from..].iter().take_while(|(r, _)| r.start.line <= hi).map(|(r, _)| *r));
+        // Doc parameters are painted (so cut around) only with every variable tinted.
+        if settings.var_bg == Reach::All {
+            let from = state.doc_words.partition_point(|(r, _)| r.start.line < lo);
+            v.extend(state.doc_words[from..].iter().take_while(|(r, _)| r.start.line <= hi).map(|(r, _)| *r));
+        }
         if forced && state.huge.is_some() {
             let from = state.words.partition_point(|(r, _)| r.start.line < lo);
             v.extend(state.words[from..].iter().take_while(|(r, _)| r.start.line <= hi).map(|(r, _)| *r));
         }
-        if settings.bracket_bg_opacity > 0 || forced || state.huge.is_some() {
+        // Mirrors `styled_items`: brackets are painted (so cut around) only then.
+        if settings.brackets && (settings.bracket_bg_opacity > 0 || forced) {
             let from = state.brackets.partition_point(|b| b.range.start.line < lo);
             v.extend(state.brackets[from..].iter().take_while(|b| b.range.start.line <= hi).filter(|b| settings.colored(b)).map(|b| b.range));
             let from = state.arrows.partition_point(|(r, _)| r.start.line < lo);
@@ -410,6 +422,12 @@ impl RainbowThings {
 
     /// Items that follow the caret: its bracket pair and the scope around it.
     pub(crate) fn caret_items(settings: &Settings, state: &FileState, forced: bool) -> Vec<StyledDecoration> {
+        let mut items = Self::caret_items_uncapped(settings, state, forced);
+        items.truncate(CARET_CAP);
+        items
+    }
+
+    fn caret_items_uncapped(settings: &Settings, state: &FileState, forced: bool) -> Vec<StyledDecoration> {
         let mut items = Vec::new();
         Self::current_indent_items(settings, state, &mut items);
         let guides = items.len();
@@ -610,12 +628,14 @@ impl RainbowThings {
         };
         pick(line);
         let mut l = line;
-        while l > 0 && line - l < 2000 && pick(l - 1) {
+        // A guide this far from the caret is off screen: stay within the
+        // caret set's budget so the bracket pair and scope still fit.
+        while l > 0 && line - l < GUIDE_REACH && pick(l - 1) {
             l -= 1;
         }
         let last = state.line_count();
         let mut l = line + 1;
-        while l < last && l - line < 2000 && pick(l) {
+        while l < last && l - line < GUIDE_REACH && pick(l) {
             l += 1;
         }
     }
