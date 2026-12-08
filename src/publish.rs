@@ -23,6 +23,7 @@ impl RainbowThings {
     }
 
     pub(crate) fn publish(&mut self, path: &str) {
+        self.publish_prime(path);
         let settings = self.current_settings();
         let Some(state) = self.files.get(path) else { return };
         let ext = crate::settings::file_ext(path);
@@ -34,6 +35,12 @@ impl RainbowThings {
         let n = items.len();
         let digest = digest(&items);
         if state.published == Some(digest) {
+            // Same items: only record the mark state, so caret moves stop
+            // re-checking a set that cannot change.
+            let now_marked = self.marked.contains(path);
+            if let Some(state) = self.files.get_mut(path) {
+                state.published_marked = now_marked;
+            }
             return;
         }
         match host::set_styled_decorations(path, SET, &items) {
@@ -57,6 +64,35 @@ impl RainbowThings {
         }
         if self.report.len() > 64 {
             self.report.drain(..32);
+        }
+    }
+
+    /// Bracket/variable text colors for the first lines in view, until the
+    /// host's marks take over. Only sent while the file is unmarked, and
+    /// emptied (once) after: never during a mark request.
+    pub(crate) fn publish_prime(&mut self, path: &str) {
+        let settings = self.settings_for_path(path);
+        let ext = crate::settings::file_ext(path);
+        let marked = self.marked.contains(path);
+        let Some(state) = self.files.get_mut(path) else { return };
+        let skip = marked || crate::settings::is_prose_ext(&ext) || state.huge.is_some()
+            || crate::settings::tints_brackets(&ext) || settings.bracket_bg_opacity > 0;
+        // `None` after a settings change or refresh: an old set may still
+        // be shown, so an empty one is sent once.
+        if skip && state.prime_published == Some(digest(&[])) {
+            return;
+        }
+        let items = if skip { Vec::new() } else { Self::prime_items(&settings, state) };
+        let d = digest(&items);
+        if state.prime_published == Some(d) {
+            return;
+        }
+        match host::set_styled_decorations(path, PRIME_SET, &items) {
+            Ok(()) => state.prime_published = Some(d),
+            Err(e) => {
+                state.prime_published = None;
+                host::log(LogLevel::Warn, &format!("rainbow-things: prime set for {path} failed: {e:?}"));
+            }
         }
     }
 

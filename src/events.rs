@@ -79,6 +79,7 @@ impl RainbowThings {
                     if let Some(st) = self.files.get_mut(path.as_str()) {
                         st.published = None;
                         st.caret_published = None;
+                        st.prime_published = None;
                     }
                     self.render(path);
                     // The caret may already sit on a bracket (opened at a line).
@@ -124,10 +125,8 @@ impl RainbowThings {
                     }
                 }
                 Event::EditorFocused(Some(path)) => {
-                    if let Some(st) = self.files.get_mut(path.as_str()) {
-                        st.published = None;
-                        st.caret_published = None;
-                    }
+                    // A focused editor keeps its decorations: resending an
+                    // unchanged set (right after the open event) made it blink.
                     self.render(path);
                 }
                 Event::Other { kind, data } if kind == "file-closed" => {

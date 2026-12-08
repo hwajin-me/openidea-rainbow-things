@@ -106,14 +106,14 @@ fn dense_file_lines_past_the_first_window_get_items_on_a_caret_move() {
     let (mock, mut plugin) = install_and_activate();
     mock.set_setting("caretMatch", "false");
     mock.set_setting("indentCurrentStyle", "\"off\"");
-    // 700 lines, five indent levels each: over the 3,000-item threshold.
-    let text = "                    x\n".repeat(700);
+    // 2,000 lines, five indent levels each: over the static-cap threshold.
+    let text = "                    x\n".repeat(2000);
     let path = open(&mock, &mut plugin, "d.py", &text);
-    let at = |mock: &MockHost| all_styled(mock, &path).iter().any(|i| i.range.start.line == 650);
+    let at = |mock: &MockHost| all_styled(mock, &path).iter().any(|i| i.range.start.line == 1900);
     caret(&mock, &mut plugin, &path, 0, 0);
     assert!(plugin.files[&path].published_window.is_some(), "windowed");
-    caret(&mock, &mut plugin, &path, 650, 0);
-    assert!(at(&mock), "line 650 decorated after the caret got there");
+    caret(&mock, &mut plugin, &path, 1900, 0);
+    assert!(at(&mock), "line 1900 decorated after the caret got there");
 }
 
 #[test]

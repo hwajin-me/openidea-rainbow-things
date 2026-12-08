@@ -105,7 +105,7 @@ dependencies = [
 
 [[package]]
 name = "openidea-plugin-hwajin-rainbow-things"
-version = "0.14.7"
+version = "0.14.8"
 dependencies = [
  "openidea-plugin",
  "serde_json",

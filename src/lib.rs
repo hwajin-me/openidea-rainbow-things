@@ -44,6 +44,9 @@ const SET: &str = "rainbow-things";
 /// The caret pair and scope: a separate, tiny set so a caret move
 /// republishes a few items instead of every indent and bracket.
 const CARET_SET: &str = "rainbow-things-caret";
+/// Text colors for the first visible lines until the host asks for syntax
+/// marks (see `render::prime`); emptied once the file is marked.
+const PRIME_SET: &str = "rainbow-things-prime";
 
 /// The host keeps at most 10,000 styled items per file and 10,000 syntax marks per call.
 const MAX_ITEMS: usize = 10_000;
@@ -120,7 +123,10 @@ impl RainbowThings {
         let windowed = self.files.get(path).is_some_and(|s| s.huge.is_some() || s.line_count() > 2 * WINDOW_LINES || s.published_window.is_some());
         let indent_follows = settings.indents && (settings.indent_current > 0 || settings.indent_selected);
         let extras = settings.caret_extras();
-        if !windowed && !indent_follows && !extras && !settings.scope && (!settings.brackets || !settings.match_caret) {
+        // Marks that arrived since the last publish: republish once, so the
+        // prime set is emptied even with every caret feature off.
+        let mark_sync = self.files.get(path).is_some_and(|s| s.published_marked != self.marked.contains(path));
+        if !mark_sync && !windowed && !indent_follows && !extras && !settings.scope && (!settings.brackets || !settings.match_caret) {
             if let Some(state) = self.files.get_mut(path) {
                 state.caret_pos = Some((line, col));
             }
@@ -278,6 +284,7 @@ impl Plugin for RainbowThings {
     fn deactivate(&mut self) {
         let _ = host::clear_decorations(SET);
         let _ = host::clear_decorations(CARET_SET);
+        let _ = host::clear_decorations(PRIME_SET);
         self.files.clear();
         self.marked.clear();
         self.scope_modes.clear();
