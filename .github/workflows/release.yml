@@ -28,10 +28,26 @@ jobs:
           cp -R plugin.toml settings settings-preview.schema.json README.md assets "$d/"
           cp target/wasm32-wasip2/release/openidea_plugin_hwajin_rainbow_things.wasm "$d/dist/plugin.wasm"
           tar czf "$d.tar.gz" "$d"
+      - name: Sign package
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SIGNING_KEY: ${{ secrets.OPENIDEA_PLUGIN_KEY }}
+        run: |
+          set -euo pipefail
+          v="${GITHUB_REF_NAME#v}"
+          gh release download -R l0ng-ai/openidea --pattern openidea-plugin-linux-x86_64.gz -O - | gunzip > "$RUNNER_TEMP/openidea-plugin"
+          chmod +x "$RUNNER_TEMP/openidea-plugin"
+          umask 077
+          key="$RUNNER_TEMP/publisher.key"
+          printf '%s' "$SIGNING_KEY" > "$key"
+          "$RUNNER_TEMP/openidea-plugin" build .
+          "$RUNNER_TEMP/openidea-plugin" pack . --key "$key" --publisher hwajin --out "hwajin.rainbow-things-$v.oiplugin"
+          rm -f "$key"
+          "$RUNNER_TEMP/openidea-plugin" check "hwajin.rainbow-things-$v.oiplugin"
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           v="${GITHUB_REF_NAME#v}"
           notes=$(awk "/^## $v/{f=1;next} /^## /{f=0} f" CHANGELOG.md)
-          gh release create "$GITHUB_REF_NAME" "hwajin.rainbow-things-$v.tar.gz" --title "Rainbow Things $v" --notes "$notes"
+          gh release create "$GITHUB_REF_NAME" "hwajin.rainbow-things-$v.tar.gz" "hwajin.rainbow-things-$v.oiplugin" --title "Rainbow Things $v" --notes "$notes"
