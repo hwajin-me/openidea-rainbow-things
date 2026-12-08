@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.14.9
+
+- Release: the `.oiplugin` package is signed in the release workflow and attached to the GitHub release.
+
 ## 0.14.8
 
 - Files are colored the moment they open: the first lines in view get bracket, arrow and variable colors before the editor asks for them.
