@@ -7,6 +7,7 @@ permissions:
 jobs:
   release:
     runs-on: ubuntu-latest
+    environment: release
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -32,10 +33,15 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           SIGNING_KEY: ${{ secrets.OPENIDEA_PLUGIN_KEY }}
+          # Pinned OpenIDEA release of the signing tool, checked before use.
+          OPENIDEA_TOOL_TAG: v0.1.58
+          OPENIDEA_TOOL_SHA256: 7704711a5a987826d83a5e98cd8799e801a37d0324142f4c2a8e05a2ae370d1e
         run: |
           set -euo pipefail
           v="${GITHUB_REF_NAME#v}"
-          gh release download -R l0ng-ai/openidea --pattern openidea-plugin-linux-x86_64.gz -O - | gunzip > "$RUNNER_TEMP/openidea-plugin"
+          gh release download "$OPENIDEA_TOOL_TAG" -R l0ng-ai/openidea --pattern openidea-plugin-linux-x86_64.gz -D "$RUNNER_TEMP"
+          echo "$OPENIDEA_TOOL_SHA256  $RUNNER_TEMP/openidea-plugin-linux-x86_64.gz" | sha256sum -c -
+          gunzip -c "$RUNNER_TEMP/openidea-plugin-linux-x86_64.gz" > "$RUNNER_TEMP/openidea-plugin"
           chmod +x "$RUNNER_TEMP/openidea-plugin"
           umask 077
           key="$RUNNER_TEMP/publisher.key"
