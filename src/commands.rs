@@ -14,6 +14,7 @@ impl RainbowThings {
             if path.is_none_or(|q| q == p) {
                 st.published = None;
                 st.caret_published = None;
+                st.prime_published = None;
             }
         }
         match path {

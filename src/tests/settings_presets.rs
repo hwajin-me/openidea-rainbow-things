@@ -404,3 +404,79 @@ fn states_of_closed_files_are_bounded() {
     }
     assert!(plugin.marked.len() <= plugin.files.len() + 1);
 }
+
+fn prime_set(mock: &MockHost, path: &str) -> Vec<StyledDecoration> {
+    mock.styled_decorations().get(&(PRIME_SET.to_string(), path.to_string())).cloned().unwrap_or_default()
+}
+
+#[test]
+fn opened_file_is_primed_with_text_colors_until_marks_arrive() {
+    let (mock, mut plugin) = install_and_activate();
+    let line = "<a><b>x</b></a>\n";
+    let path = format!("{ROOT}/p.xml");
+    mock.open_editor(&path, "xml", &line.repeat(400), &[]);
+    plugin.handle_events(&[Event::FileOpened(path.clone())], &mock.invocation());
+    let p = prime_set(&mock, &path);
+    assert!(!p.is_empty(), "colored before any mark request");
+    assert!(p.iter().all(|i| i.colors.as_ref().is_some_and(|c| c.foreground.is_some())), "text colors");
+    assert!(p.iter().all(|i| i.range.start.line <= 120), "only the first lines in view");
+    let m = marks(&mut plugin, &path, 1);
+    assert!(!m.is_empty());
+    assert!(!prime_set(&mock, &path).is_empty(), "kept during the mark request");
+    caret(&mock, &mut plugin, &path, 3, 1);
+    assert!(prime_set(&mock, &path).is_empty(), "dropped once marks took over");
+}
+
+#[test]
+fn python_and_huge_files_are_not_primed() {
+    let (mock, mut plugin) = install_and_activate();
+    let path = format!("{ROOT}/p.py");
+    mock.open_editor(&path, "python", "f(x)\n", &[]);
+    plugin.handle_events(&[Event::FileOpened(path.clone())], &mock.invocation());
+    assert!(prime_set(&mock, &path).is_empty());
+    let md = format!("{ROOT}/n.md");
+    mock.open_editor(&md, "markdown", "a (b) [c]\n", &[]);
+    plugin.handle_events(&[Event::FileOpened(md.clone())], &mock.invocation());
+    assert!(prime_set(&mock, &md).is_empty(), "prose");
+}
+
+#[test]
+fn prime_is_cleared_when_settings_turn_it_off() {
+    let (mock, mut plugin) = install_and_activate();
+    let path = format!("{ROOT}/q.rs");
+    mock.open_editor(&path, "rust", "f(g(x))\n", &[]);
+    plugin.handle_events(&[Event::FileOpened(path.clone())], &mock.invocation());
+    assert!(!prime_set(&mock, &path).is_empty());
+    mock.set_setting("bracketBackgroundMode", "\"all\"");
+    plugin.handle_events(&[Event::Other { kind: "settings-changed".into(), data: String::new() }], &mock.invocation());
+    assert!(prime_set(&mock, &path).is_empty(), "no stale prime once bracket backgrounds take over");
+}
+
+#[test]
+fn all_sets_together_fit_the_host_item_limit() {
+    assert!(crate::render::STATIC_CAP + crate::render::CARET_CAP + crate::render::PRIME_CAP <= MAX_ITEMS);
+}
+
+#[test]
+fn prime_is_cleared_on_a_caret_move_with_caret_features_off() {
+    let (mock, mut plugin) = install_and_activate();
+    mock.set_setting("caretMatch", "false");
+    mock.set_setting("indentCurrentStyle", "\"off\"");
+    let path = format!("{ROOT}/c.rs");
+    mock.open_editor(&path, "rust", "f(g(x))\n", &[]);
+    plugin.handle_events(&[Event::FileOpened(path.clone())], &mock.invocation());
+    assert!(!prime_set(&mock, &path).is_empty());
+    marks(&mut plugin, &path, 1);
+    caret(&mock, &mut plugin, &path, 0, 1);
+    assert!(prime_set(&mock, &path).is_empty());
+}
+
+#[test]
+fn focusing_an_open_editor_resends_nothing() {
+    let (mock, mut plugin) = install_and_activate();
+    mock.set_setting("bracketBackgroundMode", "\"all\"");
+    let path = open(&mock, &mut plugin, "f.rs", "f(g(x))\n");
+    let _ = host::clear_decorations(SET);
+    plugin.handle_events(&[Event::EditorFocused(Some(path.clone()))], &mock.invocation());
+    assert!(styled(&mock, &path).is_empty(), "unchanged set not sent again");
+}

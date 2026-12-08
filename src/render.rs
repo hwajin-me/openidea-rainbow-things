@@ -5,10 +5,12 @@ use openidea_plugin::{DecorationColors, Position, Range, StyledDecoration};
 use crate::palette::{self, color_for_depth, contrast_text, with_alpha};
 use crate::{scanner, FileState, RainbowThings, MAX_ITEMS};
 
-/// The host's 10,000 styled items per file count both sets together: the
-/// caret set gets up to `CARET_CAP`, the static set the rest.
+/// The host's 10,000 styled items per file count every set together: the
+/// caret set gets up to `CARET_CAP`, the prime set `PRIME_CAP`, the static
+/// set the rest.
 pub(crate) const CARET_CAP: usize = 2_000;
-const STATIC_CAP: usize = MAX_ITEMS - CARET_CAP;
+pub(crate) const PRIME_CAP: usize = 1_500;
+pub(crate) const STATIC_CAP: usize = MAX_ITEMS - CARET_CAP - PRIME_CAP;
 /// Lines above and below the caret that get current-indent guides.
 const GUIDE_REACH: u32 = 500;
 use crate::huge::window_around;
@@ -133,7 +135,16 @@ pub(crate) fn digest(items: &[StyledDecoration]) -> u64 {
 }
 
 /// Above this many background items only a window of lines is published.
-const WINDOW_THRESHOLD: usize = 3_000;
+/// Anything that fits the static cap is published whole at once, so short
+/// and mid-sized files are colored immediately instead of following the caret.
+const WINDOW_THRESHOLD: usize = STATIC_CAP;
+/// Huge files are windowed anyway and rebuild on caret jumps: a smaller set
+/// keeps those republishes fast.
+const HUGE_WINDOW_THRESHOLD: usize = 3_000;
+/// Lines above and below the caret primed with text colors before the
+/// host's first mark request, and the most items they may add.
+const PRIME_BEFORE: u32 = 40;
+const PRIME_AFTER: u32 = 120;
 
 impl RainbowThings {
     /// Static background items: everything that does not follow the caret.
@@ -154,7 +165,8 @@ impl RainbowThings {
         // Large files: the editor slows down with tens of thousands of
         // backgrounds, so only lines around the caret get them. The window
         // is applied before any item is built or cloned.
-        let window = (total > WINDOW_THRESHOLD).then(|| Self::fit_window(settings, state, bracket_items));
+        let threshold = if state.huge.is_some() { HUGE_WINDOW_THRESHOLD } else { WINDOW_THRESHOLD };
+        let window = (total > threshold).then(|| Self::fit_window(settings, state, bracket_items));
         let mut items = Self::all_static(settings, state, marked, forced, window);
         items.truncate(STATIC_CAP);
         (items, window)
@@ -198,6 +210,49 @@ impl RainbowThings {
             (up, down) = (up * 3 / 4, down * 3 / 4);
         }
         (center - up, center + down)
+    }
+
+    /// Until the host asks for syntax marks, the lines the editor most
+    /// likely shows first (around the caret, else the top) get their bracket,
+    /// arrow and variable colors as styled text colors, so a file is colored
+    /// as soon as it opens. The marks that follow carry the same colors, and
+    /// the next republish after them drops these items.
+    pub(crate) fn prime_items(settings: &Settings, state: &FileState) -> Vec<StyledDecoration> {
+        let mut items = Vec::new();
+        let mut colors = std::collections::HashMap::new();
+        Self::prime(settings, state, &mut colors, &mut items);
+        items
+    }
+
+    fn prime<'a>(
+        settings: &'a Settings,
+        state: &'a FileState,
+        colors: &mut std::collections::HashMap<(&'a str, u32), (String, String)>,
+        items: &mut Vec<StyledDecoration>,
+    ) {
+        let caret = state.caret_pos.map_or(0, |(l, _)| l);
+        let (lo, hi) = (caret.saturating_sub(PRIME_BEFORE), caret.saturating_add(PRIME_AFTER));
+        let cap = PRIME_CAP;
+        // A 1% background: the host drops text-only colors.
+        let mut push = |items: &mut Vec<StyledDecoration>, r: Range, c: &'a str| {
+            if items.len() >= cap { return false; }
+            items.push(cached_tint(colors, r, c, 1, true));
+            true
+        };
+        if settings.brackets {
+            let from = state.brackets.partition_point(|b| b.range.start.line < lo);
+            for b in state.brackets[from..].iter().take_while(|b| b.range.start.line <= hi) {
+                if settings.colored(b) && !push(items, b.range, settings.bracket_color_ref(b)) { return; }
+            }
+            let from = state.arrows.partition_point(|(r, _)| r.start.line < lo);
+            for (r, c) in state.arrows[from..].iter().take_while(|(r, _)| r.start.line <= hi) {
+                if !push(items, *r, c) { return; }
+            }
+        }
+        let from = state.words.partition_point(|(r, _)| r.start.line < lo);
+        for (r, c) in state.words[from..].iter().take_while(|(r, _)| r.start.line <= hi) {
+            if !push(items, *r, c) { return; }
+        }
     }
 
     fn all_static(

@@ -56,6 +56,8 @@ pub(super) struct FileState {
     pub(super) published_window: Option<(u32, u32)>,
     /// Hash of the most recently published caret decorations.
     pub(super) caret_published: Option<u64>,
+    /// Digest of the published prime set (`None`: not sent).
+    pub(super) prime_published: Option<u64>,
     /// Last caret position, to recompute the pair and scope after a rescan.
     pub(super) caret_pos: Option<(u32, u32)>,
     /// Lines whose backgrounds are published in a large file.

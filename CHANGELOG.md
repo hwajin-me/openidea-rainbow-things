@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.14.8
+
+- Files are colored the moment they open: the first lines in view get bracket, arrow and variable colors before the editor asks for them.
+- Fix: opening a file (notably XML) no longer blinks.
+- Small and mid-sized files are decorated whole at once; only large files follow the caret.
+- Fix: all decoration sets together stay within the host's 10,000 items per file.
+
 ## 0.14.7
 
 - Republish of the 0.14.6 review fixes under a new version, so installed 0.14.6 copies update. No code changes from the final 0.14.6 package.
