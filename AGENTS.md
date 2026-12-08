@@ -37,4 +37,6 @@ cargo test --release bench_two_million_lines -- --ignored --nocapture   # keep o
 Run `git config core.hooksPath .githooks` once per clone. `pre-commit` runs the tests when code changes; `pre-push` also checks versions, the CHANGELOG entry, tag/version agreement and a warning-free wasm build.
 
 ## Release
-Bump versions, update CHANGELOG, push, then push a `vX.Y.Z` tag: `.github/workflows/release.yml` builds and publishes the archive.
+Bump versions, update CHANGELOG, push, then push a `vX.Y.Z` tag: `.github/workflows/release.yml` builds, signs and publishes the `.oiplugin`.
+Then list it in the registry: `scripts/registry-pr.sh [X.Y.Z]` (after the Release workflow succeeds) adds the version (URL + SHA-256 of the released package) to `plugins/hwajin.rainbow-things.toml` in [l0ng-ai/openidea-plugins](https://github.com/l0ng-ai/openidea-plugins) through the `hwajin-me` fork, opens the PR and watches its `registry` check.
+A release is done only when that check is green and the PR is merged (the marketplace updates within the hour). If the check fails on another plugin's entry, re-run it after upstream `main` is fixed; on our entry, fix the SHA/URL and re-run the script.
