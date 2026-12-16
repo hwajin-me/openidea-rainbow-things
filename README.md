@@ -9,7 +9,8 @@ Inspired by [Rainbow Brackets](https://plugins.jetbrains.com/plugin/10080-rainbo
 - **Brackets & Lambdas**: `()`, `[]`, `{}`, generic `<>`, arrows (`=>`, `->`), closure pipes (`|x|`), and anonymous function keywords colored by depth. Optional backgrounds (none / caret pair / all); Python gets bracket tints automatically.
 - **Indents**: Rainbow blocks or 1-column guides, current indent guide, wrong-indent highlight, ignore-line prefixes.
 - **Variables**: Stable per-name colors with neighbor separation, doc-comment parameter matching, optional selected/all background tints.
-- **Scope & Blocks**: Matching bracket pair; the enclosing `{ }` block (or HTML/XML/JSX tag) highlighted over its whole rows, its indents lit, or everything outside dimmed (also per-file commands); none inside comments. `{}` block fill.
+- **Scope & Blocks** — Highlight, frame or dim around the current block, bracket pair or paired tag. Enable **Frame current scope** under **Caret & scope**. The frame uses row tints and end labels, so tabs and inlay hints can affect alignment.
+- **Random colors** — Choose `generated` for a palette and `random` for its hue. Change **Random palette seed** to reshuffle colors. They stay stable across edits and restarts.
 - **Tags**: Optional HTML/XML/JSX tag name coloring.
 - **Presets**: `reference` (default), `comfort`, `comfort-light`, `night`, `minimal`, `focus`, `intellij`, `ocean`, `forest`, `nord`, `dracula`, `catppuccin`, `gruvbox`, `solarized-light`, `colorblind`, `vivid`.
 - **Large files**: Windowed incremental indexing for files over 4 MB.
@@ -30,4 +31,4 @@ cargo build --release --target wasm32-wasip2
 cp target/wasm32-wasip2/release/openidea_plugin_hwajin_rainbow_things.wasm dist/plugin.wasm
 ```
 
-See [CHANGELOG.md](CHANGELOG.md).
+[Release notes](CHANGELOG.md) · [MIT license](https://opensource.org/license/mit)

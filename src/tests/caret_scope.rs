@@ -329,3 +329,59 @@ fn scope_command_on_long_ascii_line() {
 fn scope_command_on_long_non_bmp_line() {
     scope_command_on_long_line(&"😀".repeat(250));
 }
+
+#[test]
+fn scope_frame_tracks_the_inner_block_and_skips_comments() {
+    let (mock, mut plugin) = install_and_activate();
+    mock.set_setting("scopeBorder", "true");
+    mock.set_setting("indents", "false");
+    mock.set_setting("caretMatch", "false");
+    let path = open(&mock, &mut plugin, "frame.rs", "fn f() {\n  if yes {\n    go();\n\n    // hidden\n  }\n}");
+    caret(&mock, &mut plugin, &path, 2, 5);
+    let items = caret_set(&mock, &path);
+    let ends: Vec<_> = items.iter().filter_map(|i| i.after.as_ref().map(|a| (i.range.start.line, a.chars().last().unwrap()))).collect();
+    assert_eq!(ends, [(1, '┐'), (2, '│'), (3, '│'), (4, '│'), (5, '┘')]);
+    assert!(items.iter().any(|i| i.after.as_ref().is_some_and(|a| a.starts_with('│'))));
+    assert!(!items.iter().any(|i| i.range.start.line == 2 && i.range.end.character > 1 && i.after.is_none()));
+    caret(&mock, &mut plugin, &path, 4, 9);
+    assert!(caret_set(&mock, &path).is_empty());
+}
+
+#[test]
+fn inline_frame_stops_at_the_selected_brackets() {
+    let (mock, mut plugin) = install_and_activate();
+    mock.set_setting("scopeBorder", "true");
+    mock.set_setting("scopeTarget", "\"bracket\"");
+    mock.set_setting("caretMatch", "false");
+    let path = open(&mock, &mut plugin, "frame.rs", "before(foo[xx]) + tail");
+    caret(&mock, &mut plugin, &path, 0, 12);
+    let items = caret_set(&mock, &path);
+    assert_eq!(items.len(), 1);
+    assert_eq!(span(&items[0]), (0, 10, 0, 14));
+}
+
+#[test]
+fn scope_padding_and_style_changes_invalidate_the_digest() {
+    let mut item = crate::render::deco(Range::default(), None, None);
+    item.after = Some("   ".into());
+    item.style = "added".into();
+    let before = digest(&[item.clone()]);
+    item.after = Some("  │".into());
+    assert_ne!(before, digest(&[item.clone()]));
+    item.after = Some("   ".into());
+    item.style = "muted".into();
+    assert_ne!(before, digest(&[item]));
+}
+
+#[test]
+fn scope_frame_does_not_double_tint_indents() {
+    let (mock, mut plugin) = install_and_activate();
+    mock.set_setting("scopeBorder", "true");
+    mock.set_setting("indentCurrentStyle", "\"off\"");
+    mock.set_setting("caretMatch", "false");
+    let path = open(&mock, &mut plugin, "frame.rs", "fn f() {\n    go();\n}");
+    caret(&mock, &mut plugin, &path, 1, 5);
+    let items = all_styled(&mock, &path);
+    assert!(items.iter().any(|i| i.after.is_some()));
+    assert!(overlaps(&items).is_empty());
+}

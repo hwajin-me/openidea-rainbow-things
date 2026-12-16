@@ -49,6 +49,8 @@ pub(super) struct FileState {
     pub(super) comments: Vec<Range>,
     /// Hash of the scanned text, to skip rescans of unchanged text.
     pub(super) text_hash: u64,
+    /// Initial decorations already sent before the first open event.
+    pub(super) activation_rendered: bool,
     /// Hash of the last published items, to skip identical publishes
     /// (each one repaints the editor and flickers).
     pub(super) published: Option<u64>,
@@ -368,6 +370,13 @@ impl RainbowThings {
         let disabled = text.len() > settings.max_file_chars
             || settings.disabled_ext.contains(&ext)
             || crate::settings::is_ignore_ext(&ext);
+        state.comments = Vec::new();
+        if disabled {
+            state.lines = Vec::new();
+            state.caret = None;
+            state.scope = None;
+            return true;
+        }
         let indent_unit = |text: &str| settings.indent_auto.then(|| scanner::detect_indent(text)).flatten().unwrap_or(settings.indent_width);
         let mut unit = None;
         // Below the size limit, a text dense enough in items to build too
@@ -380,7 +389,7 @@ impl RainbowThings {
             let limit = if old_huge.is_some() { ITEM_BUDGET / 8 * 7 } else { ITEM_BUDGET };
             item_estimate(text, &settings, u) > limit
         };
-        let huge = text.len() > HUGE_BYTES || !disabled && text.len() > ITEM_BUDGET / MAX_COST_PER_BYTE && dense();
+        let huge = text.len() > HUGE_BYTES || text.len() > ITEM_BUDGET / MAX_COST_PER_BYTE && dense();
         state.lines = if huge {
             Vec::new()
         } else {
@@ -390,11 +399,6 @@ impl RainbowThings {
             lines.extend(text.split('\n').map(line_metrics));
             lines
         };
-        if disabled {
-            state.caret = None;
-            state.scope = None;
-            return true;
-        }
         if text.len() > 1_000_000 {
             host::log(LogLevel::Info, &format!("rainbow-things: scanning {path} ({} bytes)", text.len()));
         }
@@ -562,7 +566,11 @@ impl RainbowThings {
             if settings.indents {
                 let window_start = lo.clamp(a, b);
                 let window_from = h.byte(window_start);
-                state.indents = scanner::scan_indents_from(&h.text[window_from..to], h.indent_unit, window_start, &settings.indent_ignore);
+                // A single unindexed line can be megabytes of tabs. Defer
+                // oversized windows until the bounded span scan is ready.
+                if to - window_from <= ITEM_BUDGET / MAX_COST_PER_BYTE {
+                    state.indents = scanner::scan_indents_from(&h.text[window_from..to], h.indent_unit, window_start, &settings.indent_ignore);
+                }
             }
             h.code = scanned.code;
             state.caret = None;

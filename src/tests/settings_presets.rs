@@ -60,6 +60,7 @@ fn languages_can_be_disabled() {
     let path = open(&mock, &mut plugin, "a.rs", "fn main() {\n    let xy = (1);\n}");
     assert!(styled(&mock, &path).is_empty());
     assert!(marks(&mut plugin, &path, 1).is_empty());
+    assert_eq!(plugin.files[&path].line_count(), 0, "disabled files need no line index");
 }
 
 #[test]
@@ -127,10 +128,10 @@ fn intellij_parity_options() {
     let s = plugin.settings();
     assert!(!s.colored(&b[0]) && s.colored(&b[1]));
     // Generated palettes.
-    let g = palette::generate("blue", "dark", 6);
+    let g = palette::generate("blue", "dark", 6, 0);
     assert_eq!(g.len(), 6);
     assert!(g.iter().all(|c| palette::is_hex(c)));
-    assert_ne!(palette::generate("red", "auto", 3), palette::generate("green", "auto", 3));
+    assert_ne!(palette::generate("red", "auto", 3, 0), palette::generate("green", "auto", 3, 0));
     // Doc-comment lines get no indent blocks.
     let out = scanner::scan_indents_from("/**\n * a\n */\n    x", 4, 0, &["*".into()]);
     assert_eq!(out.len(), 1);
@@ -479,4 +480,29 @@ fn focusing_an_open_editor_resends_nothing() {
     let _ = host::clear_decorations(SET);
     plugin.handle_events(&[Event::EditorFocused(Some(path.clone()))], &mock.invocation());
     assert!(styled(&mock, &path).is_empty(), "unchanged set not sent again");
+}
+
+#[test]
+fn random_palettes_are_stable_until_the_seed_changes() {
+    let (mock, _) = install_and_activate();
+    mock.set_setting("palette", "\"generated\"");
+    mock.set_setting("generatorHue", "\"random\"");
+    mock.set_setting("generatorLuminosity", "\"random\"");
+    mock.set_setting("indentsPalette", "\"custom\"");
+    mock.set_setting("customColors", "\"#123456,#654321\"");
+    mock.set_setting("colors", "32");
+    let a = Settings::load();
+    let b = Settings::load();
+    assert_eq!(a.fingerprint, b.fingerprint);
+    assert_eq!(a.indent_palette.len(), 32);
+    assert_eq!(a.bracket_palette.iter().collect::<std::collections::HashSet<_>>().len(), 32);
+    mock.set_setting("generatorSeed", "42");
+    let c = Settings::load();
+    assert_ne!(a.bracket_palette, c.bracket_palette);
+    assert_eq!(&c.indent_palette[..2], ["#123456", "#654321"]);
+    assert_ne!(a.indent_palette[2], c.indent_palette[2]);
+    let dark = palette::generate("monochrome", "dark", 32, 0);
+    let light = palette::generate("monochrome", "light", 32, 0);
+    assert!(dark.iter().zip(light).all(|(d, l)| palette::rgb(d).0 < palette::rgb(&l).0));
+    assert_eq!(dark.iter().collect::<std::collections::HashSet<_>>().len(), 32);
 }

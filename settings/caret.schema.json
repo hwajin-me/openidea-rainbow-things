@@ -34,6 +34,13 @@
       "default": false,
       "group": "2. Scope"
     },
+    "scopeBorder": {
+      "type": "boolean",
+      "title": "Frame current scope",
+      "description": "Tint the opening and closing rows and mark the sides using indentation and end-of-line labels. Alignment varies with tabs and inlay hints.",
+      "default": false,
+      "group": "2. Scope"
+    },
     "scopeIndent": {
       "type": "boolean",
       "title": "Light block indents",

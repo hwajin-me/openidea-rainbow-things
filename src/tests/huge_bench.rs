@@ -309,6 +309,12 @@ fn minified_single_line_is_colored_around_the_caret() {
     let built = plugin.files[&path].huge.as_ref().unwrap().span;
     caret(&mock, &mut plugin, &path, 0, col + 10);
     assert_eq!(plugin.files[&path].huge.as_ref().unwrap().span, built, "a small move keeps the span");
+    // A horizontal scroll requests another part of the same line.
+    let visible = Range { start: Position::new(0, 500_000), end: Position::new(0, 501_000) };
+    let scrolled = plugin.marks(&path, 1, &[visible]);
+    assert!(scrolled.len() > 20, "marks in the scrolled columns");
+    caret(&mock, &mut plugin, &path, 0, col + 11);
+    check_span(&plugin, &path, &text, prefix, unit, col + 11);
     let far = 4_200_007;
     caret(&mock, &mut plugin, &path, 0, far);
     check_span(&plugin, &path, &text, prefix, unit, far);

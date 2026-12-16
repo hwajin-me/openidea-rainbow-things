@@ -124,14 +124,16 @@ impl Huge {
         let rest = &text.as_bytes()[from..];
         line_starts.reserve(rest.len() / (32 * LINE_STRIDE as usize) + 1);
         // SWAR 8-byte newline scan: checks 8 bytes per word instead of 1.
-        const LO: u64 = 0x0101_0101_0101_0101;
+        // Add within each byte's low seven bits. A subtraction-based
+        // zero test can borrow into the next byte and count LF + VT twice.
+        const LOW: u64 = 0x7f7f_7f7f_7f7f_7f7f;
         const HI: u64 = 0x8080_8080_8080_8080;
         const NL: u64 = 0x0a0a_0a0a_0a0a_0a0a;
         let (chunks, tail) = rest.as_chunks::<8>();
         let mut base = from;
         for chunk in chunks {
             let x = u64::from_le_bytes(*chunk) ^ NL;
-            let mut m = x.wrapping_sub(LO) & !x & HI;
+            let mut m = !(((x & LOW) + LOW) | x) & HI;
             while m != 0 {
                 let idx = (m.trailing_zeros() >> 3) as usize;
                 m &= m - 1;

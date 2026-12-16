@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.15.0
+
+- Add an optional frame around the current scope and a seed for repeatable random colors. Fix monochrome brightness and indent palette depth.
+- Reduce flicker on first open by skipping redundant decoration updates.
+- Fix missing colors during horizontal scrolling and incorrect line counts after vertical tabs. Limit scanning on very long lines and skip line indexing for disabled files.
+
 ## 0.14.9
 
 - Release: the `.oiplugin` package is signed in the release workflow and attached to the GitHub release.

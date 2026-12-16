@@ -165,3 +165,45 @@ fn only_dense_files_below_the_size_limit_are_windowed() {
     }
 }
 
+
+#[test]
+fn activation_then_open_and_focus_do_not_repaint_the_static_set() {
+    let (mock, _) = install_and_activate();
+    let path = format!("{ROOT}/first.rs");
+    mock.open_editor(&path, "rust", "fn f() {\n    x();\n}", &[]);
+    let mut plugin = RainbowThings::default();
+    plugin.activate(&mock.context("hwajin.rainbow-things")).unwrap();
+    assert!(!static_set(&mock, &path).is_empty());
+    let before = plugin.report.len();
+    plugin.handle_events(&[Event::FileOpened(path.clone()), Event::EditorFocused(Some(path.clone()))], &mock.invocation());
+    assert_eq!(plugin.report.len(), before);
+    assert!(!prime_set(&mock, &path).is_empty());
+}
+
+#[test]
+fn new_file_avoids_empty_decoration_writes() {
+    let (mock, mut plugin) = install_and_activate();
+    let path = format!("{ROOT}/plain.rs");
+    mock.open_editor(&path, "rust", "f(x)", &[]);
+    plugin.handle_events(&[Event::FileOpened(path.clone())], &mock.invocation());
+    let sets = mock.styled_decorations();
+    assert!(!sets.contains_key(&(CARET_SET.into(), path.clone())));
+    assert!(!sets.contains_key(&(SET.into(), path.clone())));
+    assert!(!prime_set(&mock, &path).is_empty());
+}
+
+#[test]
+fn reopening_an_edited_file_clears_stale_sets() {
+    let (mock, mut plugin) = install_and_activate();
+    let path = format!("{ROOT}/again.rs");
+    mock.open_editor(&path, "rust", "fn f() {\n    x();\n}", &[]);
+    plugin.handle_events(&[Event::FileOpened(path.clone())], &mock.invocation());
+    assert!(!static_set(&mock, &path).is_empty());
+    assert!(plugin.marks(&path, 1, &[]).is_empty());
+    plugin.render(&path);
+    assert!(!prime_set(&mock, &path).is_empty());
+    mock.open_editor(&path, "rust", "", &[]);
+    plugin.handle_events(&[Event::FileOpened(path.clone())], &mock.invocation());
+    assert!(static_set(&mock, &path).is_empty());
+    assert!(prime_set(&mock, &path).is_empty());
+}

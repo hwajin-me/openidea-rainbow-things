@@ -303,6 +303,9 @@ impl<'a> WordScan<'_, 'a> {
         }
         // The word stops at the first byte that is not code.
         let end = if ascii_run { first_clear(&self.s.code, start, run_end) } else { code_word_end(self.s, start, run_end) };
+        if end == self.n && char_at(text, end).is_some_and(is_word) {
+            return;
+        }
         let word = &text[start..end];
         let col = if self.ascii_line {
             (start - self.line_start) as u32

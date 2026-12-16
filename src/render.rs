@@ -129,7 +129,8 @@ pub(crate) fn digest(items: &[StyledDecoration]) -> u64 {
             mix(c.background.as_deref().map_or(0, palette::hash));
             mix(c.foreground.as_deref().map_or(1, palette::hash));
         }
-        mix(i.style.len() as u64);
+        mix(palette::hash(&i.style));
+        mix(i.after.as_deref().map_or(0, palette::hash));
     }
     h
 }
@@ -478,6 +479,16 @@ impl RainbowThings {
     /// Items that follow the caret: its bracket pair and the scope around it.
     pub(crate) fn caret_items(settings: &Settings, state: &FileState, forced: bool) -> Vec<StyledDecoration> {
         let mut items = Self::caret_items_uncapped(settings, state, forced);
+        // Long scopes can exhaust the host cap before reaching the caret.
+        // Keep the pair, then prefer rows closest to the active line.
+        if items.len() > CARET_CAP && let Some((line, _)) = state.caret_pos {
+            let pair = state.caret.and_then(|i| state.brackets.get(i));
+            let partner = pair.and_then(|b| b.partner).and_then(|i| state.brackets.get(i as usize));
+            items.sort_by_key(|item| {
+                let matched = [pair, partner].into_iter().flatten().any(|b| b.range == item.range);
+                (!matched, item.range.start.line.abs_diff(line))
+            });
+        }
         items.truncate(CARET_CAP);
         items
     }
@@ -522,10 +533,11 @@ impl RainbowThings {
         // Fills go around the selected variables, the caret pair and the
         // static tints in text; the scope (inside the current block) wins
         // over the block fill, so no cell gets two fill layers.
-        let fills = (settings.brackets && settings.block_fill == Reach::Caret) || scope.is_some() && settings.scope_fill;
+        let draw_box = settings.scope_fill || settings.scope_border;
+        let fills = (settings.brackets && settings.block_fill == Reach::Caret) || scope.is_some() && draw_box;
         let mut holes = if fills { Self::caret_holes(settings, state, &items[guides..], lines, forced) } else { Vec::new() };
         let mut scope_fill = Vec::new();
-        if let Some((open_r, close_r, color, _)) = scope.as_ref().filter(|_| settings.scope_fill) {
+        if let Some((open_r, close_r, color, _)) = scope.as_ref().filter(|_| draw_box) {
             Self::scope_box_items(settings, state, *open_r, *close_r, color, lines, &holes, &mut scope_fill);
             if settings.block_fill == Reach::Caret {
                 holes.extend(scope_fill.iter().filter(|i| i.range.start != i.range.end).map(|i| i.range));
@@ -591,30 +603,68 @@ impl RainbowThings {
         if first > last {
             return;
         }
-        let len = |l: u32| state.line_info(l).map_or(0, |i| i.2);
-        let width = (first..=last).map(len).max().unwrap_or(0).min(400) + 1;
         let bg = with_alpha(color, settings.scope_opacity);
-        // Indent tints already color the indentation: the fill goes around them.
+        let edge = with_alpha(color, (settings.scope_opacity + 16).min(100));
+        // An inline pair has no side rows. Keep its frame on the pair.
+        if settings.scope_border && top == bottom && close.start != close.end {
+            cut_line(top, open.start.character, close.end.character, holes, &mut |r| {
+                items.push(deco(r, None, Some(edge.clone())));
+                true
+            });
+            return;
+        }
+        let rows: Vec<_> = (first..=last).map_while(|l| state.line_info(l)).collect();
+        let width = rows.iter().map(|r| r.2).max().unwrap_or(0).min(400) + 1;
+        // Cut only the cells actually occupied by indent tints.
         let mut holes = holes.to_vec();
         if settings.indents {
             let from = state.indents.partition_point(|b| b.range.start.line < first);
-            holes.extend(state.indents[from..].iter().take_while(|b| b.range.start.line <= last).map(|b| b.range));
+            for b in state.indents[from..].iter().take_while(|b| b.range.start.line <= last) {
+                if settings.indent_selected && !settings.indent_base && !b.partial && !settings.scope_indent {
+                    continue;
+                }
+                let mut r = b.range;
+                if settings.indent_line && !b.partial && !settings.scope_indent {
+                    r.end.character = r.start.character + 1;
+                }
+                holes.push(r);
+            }
             holes.sort_unstable_by_key(|r| r.start);
         }
-        let at = |l: u32, c: u32| openidea_plugin::Position::new(l, c);
-        for l in first..=last {
-            let n = len(l);
-            if n > 0 {
-                cut_line(l, 0, n, &holes, &mut |r| {
-                    items.push(deco(r, None, Some(bg.clone())));
+        for (l, (lead, _, n)) in (first..).zip(rows) {
+            let cap = settings.scope_border && (l == top || l == bottom && close.start != close.end);
+            let tint = if cap { &edge } else { &bg };
+            // Use only leading whitespace for a side bar. Splitting the
+            // first character of code could bisect a UTF-16 surrogate pair.
+            let left = u32::from(settings.scope_border && !cap && lead > 0);
+            if left > 0 {
+                cut_line(l, 0, 1, &holes, &mut |r| {
+                    items.push(deco(r, None, Some(edge.clone())));
                     true
                 });
             }
-            // Lines past the 400-column cap get no padding.
+            if (cap || settings.scope_fill) && n > left {
+                cut_line(l, left, n, &holes, &mut |r| {
+                    items.push(deco(r, None, Some(tint.clone())));
+                    true
+                });
+            }
+            // The SDK supports colored labels after text, but no stroke.
             let gap = width.saturating_sub(n);
             if gap > 0 {
-                let mut pad = deco(Range { start: at(l, n), end: at(l, n) }, None, Some(bg.clone()));
-                pad.after = Some(" ".repeat(gap as usize));
+                let at = Position::new(l, n);
+                let fg = settings.scope_border.then(|| color.to_owned());
+                let fill = (cap || settings.scope_fill).then(|| tint.clone());
+                let mut pad = deco(Range { start: at, end: at }, fg, fill);
+                let mut label = " ".repeat(gap as usize);
+                if settings.scope_border {
+                    label.pop();
+                    if n == 0 && !cap && !label.is_empty() {
+                        label.replace_range(..1, "│");
+                    }
+                    label.push(if l == top { '┐' } else if cap { '┘' } else { '│' });
+                }
+                pad.after = Some(label);
                 items.push(pad);
             }
         }

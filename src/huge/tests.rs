@@ -147,3 +147,41 @@ fn long_tokens_and_checkpoint_chunks_obey_call_budget() {
         assert_eq!(h.code.get(h.text.len() - 1), prefix == "{ ");
     }
 }
+
+#[test]
+fn vertical_tabs_after_newlines_do_not_shift_line_offsets() {
+    let _mock = openidea_plugin::mock::MockHost::install();
+    let text = "a\n\x0btest\n".repeat(300);
+    let h = Huge::new(text.clone(), "a.rs", &Settings::load());
+    let starts: Vec<_> = std::iter::once(0).chain(text.match_indices('\n').map(|(i, _)| i + 1)).collect();
+    assert_eq!(h.lines() as usize, starts.len());
+    for (line, offset) in starts.into_iter().enumerate() {
+        assert_eq!(h.byte(line as u32), offset);
+    }
+}
+
+#[test]
+fn long_identifiers_respect_the_span_budget() {
+    let text = "abc".repeat(span::MAX_SPAN_BYTES);
+    for center in [0, 1, text.len() / 2, text.len() - 1] {
+        let (s, e) = span_around(&text, center, true, true);
+        assert!(s <= center && center <= e);
+        assert!(e - s <= span::MAX_SPAN_BYTES, "span {s}..{e}");
+    }
+}
+
+#[test]
+fn pending_window_defers_oversized_indent_scan() {
+    let _mock = openidea_plugin::mock::MockHost::install();
+    let settings = Settings::load();
+    assert!(settings.indents);
+    let text = format!("{}x", "\t".repeat(LONG_WINDOW_BYTES));
+    let mut state = crate::state::FileState::default();
+    state.huge = Some(Box::new(Huge::new(text, "a.rs", &settings)));
+    state.window = window_around(0);
+    INDEX_BUDGET.with(|b| b.set(0));
+    crate::RainbowThings::build_window(&settings, &mut state, "a.rs");
+    reset_index_budget();
+    assert!(state.huge.as_ref().unwrap().pending);
+    assert!(state.indents.is_empty());
+}

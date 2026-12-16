@@ -25,10 +25,19 @@
       "maximum": 90,
       "group": "1. Palette"
     },
+    "generatorSeed": {
+      "type": "integer",
+      "title": "Random palette seed",
+      "description": "Change this number to reshuffle random hues or brightness. The same seed keeps colors stable across edits and restarts.",
+      "minimum": 0,
+      "maximum": 1000000,
+      "default": 0,
+      "group": "2. Generator"
+    },
     "generatorHue": {
       "type": "string",
       "title": "Generated palette hue",
-      "description": "How levels past the palette are colored. palette: reuse the palette's own colors (calm). Others: generate colors in that hue; random mixes all.",
+      "description": "Choose generated for a palette to color every level with this hue. Other palettes only generate extra levels beyond their length. Random mixes hues.",
       "default": "palette",
       "enum": [
         "palette",

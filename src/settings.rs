@@ -59,6 +59,7 @@ pub(crate) const ALL_KEYS: &[&str] = &[
     "lightThemeDarken",
     "generatorHue",
     "generatorLuminosity",
+    "generatorSeed",
     "bracketsPalette",
     "indentsPalette",
     "variablesPalette",
@@ -87,6 +88,7 @@ pub(crate) const ALL_KEYS: &[&str] = &[
     "caretMatchOpacity",
     "caretMatchTextColor",
     "scopeHighlight",
+    "scopeBorder",
     "scopeIndent",
     "scopeRestrain",
     "scopeTarget",
@@ -198,6 +200,8 @@ pub(crate) struct Settings {
     pub(crate) scope_opacity: u32,
     /// Whether to tint the rows of the enclosing scope.
     pub(crate) scope_fill: bool,
+    /// Show tinted edge rows and side markers on the enclosing scope.
+    pub(crate) scope_border: bool,
     /// Whether to dim text outside the enclosing scope.
     pub(crate) scope_restrain: bool,
     /// Light up the indent blocks inside the scope.
@@ -342,7 +346,8 @@ impl Settings {
         let base = s_str("palette", DEFAULT_PALETTE);
         let gen_hue = s_str("generatorHue", "palette");
         let gen_lum = s_str("generatorLuminosity", "auto");
-        let generated = || palette::generate(&gen_hue, &gen_lum, colors.max(12));
+        let seed = s_num("generatorSeed", 0.0, 0.0, 1_000_000.0) as u32;
+        let generated = || palette::generate(&gen_hue, &gen_lum, colors.max(12), seed);
         let named = |name: &str| if name == "generated" { generated() } else { resolve(name, &custom) };
         let pick = |key: &str, default: &str| {
             let name = s_str(key, default);
@@ -361,6 +366,7 @@ impl Settings {
         // activation, on every change and every few seconds while editing.
         let arrows = s_bool("arrows", true);
         let bracket_bg_mode = Reach::parse(&s_str("bracketBackgroundMode", "none"));
+        let scope_border = s_bool("scopeBorder", false);
         let (scope_fill, scope_indent, scope_restrain) =
             (s_bool("scopeHighlight", false), s_bool("scopeIndent", false), s_bool("scopeRestrain", false));
         let indent_style = s_str("indentStyle", "block");
@@ -404,7 +410,8 @@ impl Settings {
             anonymous: s_bool("anonymousFunctions", true),
             bracket_bg: bracket_bg_mode,
             bracket_bg_opacity: if bracket_bg_mode == Reach::All { s_num("bracketBackgroundOpacity", 20.0, 1.0, 100.0) as u32 } else { 0 },
-            scope: scope_fill || scope_indent || scope_restrain,
+            scope_border,
+            scope: scope_border || scope_fill || scope_indent || scope_restrain,
             indent_line: indent_style == "line",
             tags: s_bool("tagNames", false),
             tag_bg_opacity: s_num("tagNameBackgroundOpacity", 15.0, 0.0, 100.0) as u32,
@@ -497,12 +504,13 @@ impl Settings {
                 let extra = if gen_hue == "palette" {
                     palette::extend_from(pal, n)
                 } else {
-                    palette::generate(&gen_hue, &gen_lum, n)
+                    palette::generate(&gen_hue, &gen_lum, n, seed)
                 };
                 pal.extend(extra);
             }
         };
         extend_pal(&mut s.bracket_palette);
+        extend_pal(&mut s.indent_palette);
         for pal in s.kind_palettes.iter_mut().flatten() {
             extend_pal(pal);
         }

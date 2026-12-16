@@ -433,3 +433,13 @@ fn tags_without_an_end_tag_do_not_deepen_what_follows() {
     // Properly nested same-name tags still nest.
     assert_eq!(depths("<div><div><div></div></div></div>"), [0, 1, 2, 2, 1, 0]);
 }
+
+#[test]
+fn word_ranges_skip_partial_identifiers_at_both_edges() {
+    let text = "first whole last한글";
+    let scanned = scanner::scan(text, &Lang::for_path("a.rs"), Skip::default());
+    for end in [14, 16, 19] {
+        let words = scanner::scan_words_range(&scanned, 2, end, 0);
+        assert_eq!(words.iter().map(|w| w.text).collect::<Vec<_>>(), ["whole"]);
+    }
+}

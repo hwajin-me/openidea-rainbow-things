@@ -80,8 +80,7 @@ fn items(bytes: &[u8], from: usize, to: usize, brackets: bool, words: bool) -> u
     n
 }
 
-/// A byte span around `center` (both ends char boundaries, the end past any
-/// word it would cut), grown on both sides while its estimated items fit
+/// A byte span around `center` (both ends char boundaries), grown on both sides while its estimated items fit
 /// `SPAN_ITEMS` and its width `MAX_SPAN_BYTES`.
 pub(crate) fn span_around(text: &str, center: usize, brackets: bool, words: bool) -> (usize, usize) {
     let bytes = text.as_bytes();
@@ -89,12 +88,12 @@ pub(crate) fn span_around(text: &str, center: usize, brackets: bool, words: bool
     let (mut left, mut right) = (true, true);
     while (left || right) && e - s < MAX_SPAN_BYTES {
         if left {
-            let a = s.saturating_sub(SPAN_STEP);
+            let a = s.saturating_sub(SPAN_STEP).max(e.saturating_sub(MAX_SPAN_BYTES));
             let k = items(bytes, a, s, brackets, words);
             if a == s || n + k > SPAN_ITEMS { left = false } else { (s, n) = (a, n + k) }
         }
         if right {
-            let b = (e + SPAN_STEP).min(bytes.len());
+            let b = (e + SPAN_STEP).min(bytes.len()).min(s + MAX_SPAN_BYTES);
             let k = items(bytes, e, b, brackets, words);
             if b == e || n + k > SPAN_ITEMS { right = false } else { (e, n) = (b, n + k) }
         }
@@ -102,14 +101,12 @@ pub(crate) fn span_around(text: &str, center: usize, brackets: bool, words: bool
     while !text.is_char_boundary(s) {
         s += 1;
     }
-    // Start on a word boundary, so the first word is not a cut-off tail.
-    while s > 0 && s < center && e - s < MAX_SPAN_BYTES && (bytes[s - 1].is_ascii_alphanumeric() || bytes[s - 1] == b'_') {
-        s -= 1;
+    // Never chase a token past the budget. The word scanner skips
+    // incomplete identifiers at either edge of the span.
+    while !text.is_char_boundary(e) {
+        e -= 1;
     }
-    while e < bytes.len() && (!text.is_char_boundary(e) || bytes[e].is_ascii_alphanumeric() || bytes[e] == b'_') {
-        e += 1;
-    }
-    (s.min(center), e)
+    (s, e)
 }
 
 impl Huge {

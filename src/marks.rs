@@ -5,6 +5,10 @@ use super::*;
 impl RainbowThings {
     /// Text-color marks inside the requested ranges.
     pub(crate) fn marks(&mut self, path: &str, version: u64, ranges: &[Range]) -> Vec<SyntaxMark> {
+        // An empty request cannot take over any of the initial colors.
+        if ranges.is_empty() {
+            return Vec::new();
+        }
         let fresh = self.files.get(path).is_some_and(|s| s.version == Some(version));
         if !fresh && !self.scan(path, Some(version)) {
             return Vec::new();
@@ -19,15 +23,26 @@ impl RainbowThings {
             let (a, b) = h.built;
             let first = ranges.iter().map(|r| r.start.line).min().unwrap_or(q.start.line);
             let last = ranges.iter().map(|r| r.end.line).max().unwrap_or(q.end.line);
-            // A byte span (very long lines) covers only part of its lines:
-            // rebuilt only once none of the requested lines has it.
-            let rebuild = if h.span.is_some() { last < a || first >= b } else { first < a || last >= b };
+            // Horizontal scrolling can leave the built span without
+            // changing lines. Keep the caret if it is actually visible.
+            let caret = state.caret_pos.map(|(l, c)| Position::new(l, c))
+                .filter(|p| ranges.iter().any(|r| r.start <= *p && *p < r.end));
+            let focus = if first == last {
+                let end = q.end.character.max(q.start.character);
+                Position::new(first, q.start.character + (end - q.start.character) / 2)
+            } else {
+                Position::new(first.midpoint(last), 0)
+            };
+            let target = caret.unwrap_or(focus);
+            let rebuild = match h.span {
+                Some((lo, hi)) if first == last => target < lo || target > hi,
+                Some(_) => last < a || first >= b,
+                None => first < a || last >= b,
+            };
             if rebuild {
-                let mid = first + (last - first) / 2;
-                let caret = state.caret_pos.map(|(l, c)| Position::new(l, c)).filter(|p| (first..=last).contains(&p.line));
-                state.window = window_around(caret.map_or(mid, |p| p.line));
+                state.window = window_around(target.line);
                 if let Some(h) = &mut state.huge {
-                    h.focus = caret.is_none().then(|| Position::new(mid, 0));
+                    h.focus = caret.is_none().then_some(focus);
                 }
                 Self::build_window(&settings, state, path);
             }

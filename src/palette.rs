@@ -128,12 +128,18 @@ pub(crate) fn darken(color: &str, percent: u32) -> String {
     format!("#{:02x}{:02x}{:02x}", f(r), f(g), f(b))
 }
 
-/// The `i`-th of an endless run of distinct pastel hues (golden-angle
-/// steps), so neighbouring names in a block never share a color.
-/// Colors made like Rainbow Brackets' color generator: a hue family
-/// (random, red, orange, yellow, green, blue, purple, pink, monochrome)
-/// and a luminosity (auto/bright/light/dark/random).
-pub(crate) fn generate(hue: &str, luminosity: &str, n: usize) -> Vec<String> {
+/// Stable pseudo-random samples. Re-reading settings must not recolor
+/// existing marks or change the file scan fingerprint.
+fn sample(seed: u32, stream: u32) -> f32 {
+    let mut x = seed.wrapping_add(stream.wrapping_mul(0x9e37_79b9));
+    x = (x ^ (x >> 16)).wrapping_mul(0x7feb_352d);
+    x = (x ^ (x >> 15)).wrapping_mul(0x846c_a68b);
+    ((x ^ (x >> 16)) >> 8) as f32 / 16_777_216.0
+}
+
+/// Use a seeded rotation with golden-angle steps to separate adjacent hues.
+pub(crate) fn generate(hue: &str, luminosity: &str, n: usize, seed: u32) -> Vec<String> {
+    let rotation = if hue == "random" { sample(seed, 1) * 360.0 } else { 0.0 };
     let base = match hue {
         "red" => Some(0.0),
         "orange" => Some(30.0),
@@ -151,16 +157,23 @@ pub(crate) fn generate(hue: &str, luminosity: &str, n: usize) -> Vec<String> {
                 "bright" => (0.9, 0.62),
                 "light" => (0.65, 0.78),
                 "dark" => (0.7, 0.38),
-                "random" => (0.55 + (i * 37 % 40) as f32 / 100.0, 0.45 + (i * 53 % 35) as f32 / 100.0),
+                "random" => (0.55 + 0.4 * sample(seed, 2 * i as u32 + 2), 0.43 + 0.37 * sample(seed, 2 * i as u32 + 3)),
                 _ => (0.6, 0.68),
             };
             let h = match base {
                 // A family: hues within ±25° of the base, lightness varied.
                 Some(b) => (b + (i as f32 * 13.0) % 50.0 - 25.0 + 360.0) % 360.0,
-                None => (i as f32 * 137.508) % 360.0,
+                None => (rotation + i as f32 * 137.508) % 360.0,
             };
             let l = if base.is_some() { (l + ((i % 3) as f32 - 1.0) * 0.08).clamp(0.2, 0.9) } else { l };
-            hsl(h, if mono { 0.0 } else { s }, if mono { 0.35 + (i % 6) as f32 * 0.09 } else { l })
+            if mono {
+                // Spread 32 levels across the chosen brightness band.
+                let shade = (i * 19 % 32) as f32 / 31.0;
+                let light = if luminosity == "random" { l } else { l + (shade - 0.5) * 0.28 };
+                hsl(0.0, 0.0, light)
+            } else {
+                hsl(h, s, l)
+            }
         })
         .collect()
 }

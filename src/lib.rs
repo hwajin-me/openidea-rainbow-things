@@ -278,6 +278,11 @@ impl Plugin for RainbowThings {
             let _ = host::subscribe(EventKind::Scheduled);
         }
         self.render_open();
+        // Activation can run for a file already in the editor list just
+        // before the corresponding FileOpened notification arrives.
+        for state in self.files.values_mut() {
+            state.activation_rendered = true;
+        }
         Ok(())
     }
 
@@ -304,12 +309,12 @@ impl Plugin for RainbowThings {
 
 /// `base` with a command-toggled scope mode applied (1 highlight, 2 restrain).
 fn with_scope_mode(base: &Rc<Settings>, mode: Option<u8>) -> Rc<Settings> {
+    let Some(mode @ (1 | 2)) = mode else { return Rc::clone(base) };
     let mut s = (**base).clone();
-    match mode {
-        Some(1) => (s.scope, s.scope_fill, s.scope_restrain) = (true, true, false),
-        Some(2) => (s.scope, s.scope_fill, s.scope_restrain) = (true, false, true),
-        _ => return Rc::clone(base),
-    }
+    s.scope = true;
+    s.scope_fill = mode == 1;
+    s.scope_restrain = mode == 2;
+    s.scope_border &= mode == 1;
     Rc::new(s)
 }
 

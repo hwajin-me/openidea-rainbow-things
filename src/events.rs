@@ -68,18 +68,21 @@ impl RainbowThings {
                     if self.files.len() > STALE_SLACK {
                         let editors = open.get_or_insert_with(|| host::open_editors().map(|e| e.into_iter().map(|e| e.path).collect()).unwrap_or_default());
                         if !editors.is_empty() && self.files.len() > editors.len() + STALE_SLACK {
-                        let stale: Vec<String> = self.files.keys().filter(|p| *p != path && !editors.contains(p)).cloned().collect();
+                            let stale: Vec<String> = self.files.keys().filter(|p| *p != path && !editors.contains(p)).cloned().collect();
                             for p in stale {
                                 self.forget(&p);
                             }
                         }
                     }
-                    // A reopened editor starts without our decorations:
-                    // forget what was published so it is sent again.
-                    if let Some(st) = self.files.get_mut(path.as_str()) {
-                        st.published = None;
-                        st.caret_published = None;
-                        st.prime_published = None;
+                    // A new editor has no decorations to clear. Reuse
+                    // activation's digests for the first open only. Later
+                    // opens must resend even if a close event was missed.
+                    let st = self.files.entry(path.clone()).or_default();
+                    if !std::mem::take(&mut st.activation_rendered) {
+                        let empty = (st.text_hash == 0).then(|| digest(&[]));
+                        st.published = empty;
+                        st.caret_published = empty;
+                        st.prime_published = empty;
                     }
                     self.render(path);
                     // The caret may already sit on a bracket (opened at a line).
