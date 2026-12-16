@@ -31,4 +31,4 @@ cargo build --release --target wasm32-wasip2
 cp target/wasm32-wasip2/release/openidea_plugin_hwajin_rainbow_things.wasm dist/plugin.wasm
 ```
 
-[Release notes](CHANGELOG.md) · [MIT license](https://opensource.org/license/mit)
+[Release notes](CHANGELOG.md) · [MIT license](LICENSE) · [OpenIDEA SDK notice and Apache 2.0 license](NOTICE)
