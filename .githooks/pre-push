@@ -12,7 +12,7 @@ grep -q "^## $(v Cargo.toml)\$" CHANGELOG.md || { echo "pre-push: no CHANGELOG e
 # A pushed v* tag must match the version.
 while read -r _ _ ref _; do
     case "$ref" in refs/tags/v*)
-        [ "${ref#refs/tags/v}" = "$(v Cargo.toml)" ] || { echo "pre-push: tag ${ref#refs/tags/} is not version $(v Cargo.toml)" >&2; exit 1; } ;;
+        scripts/release-version.sh "${ref#refs/tags/}" >/dev/null ;;
     esac
 done
 echo "pre-push: cargo test --profile checked" >&2

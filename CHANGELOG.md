@@ -2,6 +2,7 @@
 
 ## 0.15.0
 
+- Packaging revision 1 includes the MIT license and the OpenIDEA SDK attribution and Apache 2.0 license in both archives.
 - Add an optional frame around the current scope and a seed for repeatable random colors. Fix monochrome brightness and indent palette depth.
 - Reduce flicker on first open by skipping redundant decoration updates.
 - Fix missing colors during horizontal scrolling and incorrect line counts after vertical tabs. Limit scanning on very long lines and skip line indexing for disabled files.

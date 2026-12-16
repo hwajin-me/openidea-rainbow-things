@@ -17,16 +17,16 @@ jobs:
       - run: cargo test --profile checked
       - name: Check version matches tag
         run: |
-          v="${GITHUB_REF_NAME#v}"
+          v=$(scripts/release-version.sh "$GITHUB_REF_NAME")
+          echo "v=$v" >> "$GITHUB_ENV"
           grep -q "^version = \"$v\"" plugin.toml
           grep -q "^version = \"$v\"" Cargo.toml
       - run: cargo build --release --target wasm32-wasip2
       - name: Package
         run: |
-          v="${GITHUB_REF_NAME#v}"
           d="hwajin.rainbow-things-$v"
           mkdir -p "$d/dist"
-          cp -R plugin.toml settings settings-preview.schema.json README.md assets "$d/"
+          cp -R plugin.toml settings settings-preview.schema.json README.md LICENSE NOTICE assets "$d/"
           cp target/wasm32-wasip2/release/openidea_plugin_hwajin_rainbow_things.wasm "$d/dist/plugin.wasm"
           tar czf "$d.tar.gz" "$d"
       - name: Sign package
@@ -38,7 +38,6 @@ jobs:
           OPENIDEA_TOOL_SHA256: 7704711a5a987826d83a5e98cd8799e801a37d0324142f4c2a8e05a2ae370d1e
         run: |
           set -euo pipefail
-          v="${GITHUB_REF_NAME#v}"
           gh release download "$OPENIDEA_TOOL_TAG" -R l0ng-ai/openidea --pattern openidea-plugin-linux-x86_64.gz -D "$RUNNER_TEMP"
           echo "$OPENIDEA_TOOL_SHA256  $RUNNER_TEMP/openidea-plugin-linux-x86_64.gz" | sha256sum -c -
           gunzip -c "$RUNNER_TEMP/openidea-plugin-linux-x86_64.gz" > "$RUNNER_TEMP/openidea-plugin"
@@ -50,10 +49,21 @@ jobs:
           "$RUNNER_TEMP/openidea-plugin" pack . --key "$key" --publisher hwajin --out "hwajin.rainbow-things-$v.oiplugin"
           rm -f "$key"
           "$RUNNER_TEMP/openidea-plugin" check "hwajin.rainbow-things-$v.oiplugin"
+      - name: Verify bundled licenses
+        run: |
+          set -euo pipefail
+          for file in LICENSE NOTICE; do
+            test -s "$file"
+            unzip -p "hwajin.rainbow-things-$v.oiplugin" "$file" | cmp "$file" -
+            tar -xOzf "hwajin.rainbow-things-$v.tar.gz" "hwajin.rainbow-things-$v/$file" | cmp "$file" -
+          done
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          v="${GITHUB_REF_NAME#v}"
           notes=$(awk "/^## $v/{f=1;next} /^## /{f=0} f" CHANGELOG.md)
-          gh release create "$GITHUB_REF_NAME" "hwajin.rainbow-things-$v.tar.gz" "hwajin.rainbow-things-$v.oiplugin" --title "Rainbow Things $v" --notes "$notes"
+          title="Rainbow Things $v"
+          if [[ "$GITHUB_REF_NAME" == *-repack.* ]]; then
+            title="$title (packaging revision ${GITHUB_REF_NAME##*.})"
+          fi
+          gh release create "$GITHUB_REF_NAME" "hwajin.rainbow-things-$v.tar.gz" "hwajin.rainbow-things-$v.oiplugin" --title "$title" --notes "$notes"
